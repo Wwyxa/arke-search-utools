@@ -1,0 +1,526 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import FilterSidebar from '../results/FilterSidebar.vue'
+import ResultList from '../results/ResultList.vue'
+import PreviewPanel from '../preview/PreviewPanel.vue'
+import DialogDirectorySwitch from '../dialog/DialogDirectorySwitch.vue'
+import { usePreview } from '../preview/usePreview'
+import SettingsPanel from '../settings/SettingsPanel.vue'
+import { useConnection } from '../settings/useConnection'
+import { useSearch } from '../search/useSearch'
+import { clearCategory, editFilter, type FilterKey } from '../search/filters'
+import { resolveTheme, themeOptions, type Theme } from './theme'
+import { fileName, fileManagerPath, parentPath } from '../results/paths'
+import {
+  clampSidebarWidth,
+  defaultSidebarWidth,
+  maxSidebarWidth,
+  minSidebarWidth,
+  restoreSidebarWidth,
+  sidebarCollapseWidth,
+  snapSidebarWidth,
+} from '../results/layout'
+import type { Hit } from '../../shared/contracts'
+import { SEARCH_MAX_LIMIT } from '../../shared/query'
+
+const savedTheme = localStorage.getItem('theme')
+const theme = ref<Theme>(
+  themeOptions.some((item) => item.value === savedTheme) ? (savedTheme as Theme) : 'system',
+)
+const connection = useConnection(window.services)
+const searchReady = ref(false)
+const settingsOpen = ref(false)
+const featureMode = ref<'search' | 'dialog-switch'>('search')
+const dialogSwitch = ref<InstanceType<typeof DialogDirectorySwitch> | null>(null)
+const previewOpen = ref(localStorage.getItem('previewOpen') === 'true')
+watch(previewOpen, (value) => localStorage.setItem('previewOpen', String(value)))
+const hostError = ref('')
+const feedback = ref('')
+const search = useSearch(window.services, searchReady)
+const resultList = ref<InstanceType<typeof ResultList> | null>(null)
+const preview = usePreview(
+  window.services,
+  previewOpen,
+  search.previewHits,
+  search.previewSelectedIndex,
+  search.searchId,
+)
+const sidebarWidth = ref(restoreSidebarWidth(Number(localStorage.getItem('sidebarWidth'))))
+const viewportWidth = ref(window.innerWidth)
+const sidebarDragging = ref(false)
+const compactViewport = computed(() => viewportWidth.value <= 760)
+const visibleSidebarWidth = computed(() => (compactViewport.value ? 56 : sidebarWidth.value))
+const sidebarCollapsed = computed(() => visibleSidebarWidth.value < sidebarCollapseWidth)
+const workspaceStyle = computed(() => ({
+  gridTemplateColumns: `${visibleSidebarWidth.value}px minmax(0, 1fr)`,
+}))
+let sidebarDrag: { startX: number; startWidth: number } | null = null
+let session = 0
+let lastSyncedQuery = ''
+
+const selectedHit = computed(() => search.selected.value)
+const resultSummary = computed(() => {
+  const count = search.hits.value.length
+  if (search.loadingMore.value) return '正在加载更多…'
+  if (search.loadMoreError.value) return `已显示 ${count} 条`
+  if (search.hasMore.value) return `已显示 ${count} 条，滚动到底部加载更多`
+  if (count === SEARCH_MAX_LIMIT) return `已显示 ${count} 条，已达接口上限`
+  return `${count} 条结果`
+})
+function applyTheme() {
+  const dark = resolveTheme(
+    theme.value,
+    typeof utools.isDarkColors === 'function' ? utools.isDarkColors() : undefined,
+    matchMedia('(prefers-color-scheme: dark)').matches,
+  )
+  document.documentElement.dataset.theme = dark
+  localStorage.setItem('theme', theme.value)
+}
+watch(theme, applyTheme, { immediate: true })
+const themeQuery = matchMedia('(prefers-color-scheme: dark)')
+const onSystemThemeChange = () => {
+  if (theme.value === 'system') applyTheme()
+}
+themeQuery.addEventListener('change', onSystemThemeChange)
+
+function attachInput() {
+  const current = session
+  lastSyncedQuery = search.query.value
+  const accepted = utools.setSubInput(
+    ({ text }) => {
+      if (current !== session || text === lastSyncedQuery) return
+      lastSyncedQuery = text
+      search.setQuery(text)
+    },
+    '搜索文件和文件夹',
+    true,
+  )
+  if (!accepted) hostError.value = '无法启用搜索输入框，请退出后重新进入。'
+}
+
+async function activateSearch() {
+  if (featureMode.value !== 'search') return
+  if (session === 0 || !connection.configured.value) return
+  searchReady.value = true
+  if (settingsOpen.value) utools.removeSubInput()
+  else attachInput()
+}
+watch(
+  () => connection.configured.value,
+  () => void activateSearch(),
+  { immediate: true },
+)
+
+async function connectAndSearch() {
+  if (featureMode.value !== 'search') return
+  if (!connection.configured.value) return
+  await connection.check()
+  if (connection.connectionState.value === 'success' && !settingsOpen.value) search.start()
+  else if (!settingsOpen.value) {
+    searchReady.value = true
+    attachInput()
+  }
+}
+watch(
+  () => connection.settings.value.arkePath,
+  () => void connectAndSearch(),
+)
+
+async function openSettings() {
+  settingsOpen.value = true
+  searchReady.value = false
+  search.stop()
+  dialogSwitch.value?.leave()
+  connection.cancel()
+  utools.removeSubInput()
+}
+
+function closeSettings() {
+  settingsOpen.value = false
+  if (featureMode.value === 'dialog-switch') {
+    dialogSwitch.value?.start()
+    return
+  }
+  searchReady.value = connection.configured.value
+  if (searchReady.value) {
+    attachInput()
+    if (search.query.value && !utools.setSubInputValue(search.query.value)) {
+      hostError.value = '恢复搜索输入失败，请重新输入查询。'
+    }
+  }
+  search.start()
+}
+
+async function choose() {
+  await connection.choose()
+  if (connection.settings.value.arkePath && !connection.settingsError.value) closeSettings()
+}
+
+function updateQuery(next: string, immediate = false) {
+  hostError.value = ''
+  const previous = lastSyncedQuery
+  lastSyncedQuery = next
+  if (!settingsOpen.value && !utools.setSubInputValue(next)) {
+    lastSyncedQuery = previous
+    hostError.value = '搜索输入框更新失败，请重试。'
+    return
+  }
+  search.setQuery(next, immediate)
+  if (!settingsOpen.value) utools.subInputFocus()
+}
+
+function applyCategory(value: string | null) {
+  feedback.value = ''
+  if (value === null) {
+    const edit = clearCategory(search.query.value)
+    if (edit.error) {
+      feedback.value = edit.error
+      return
+    }
+    updateQuery(edit.query, true)
+    return
+  }
+  const separator = value.indexOf(':')
+  const key = value.slice(0, separator) as FilterKey
+  applyFilter(key, value.slice(separator + 1))
+}
+
+function applyFilter(key: FilterKey, value: string | null) {
+  feedback.value = ''
+  let next = search.query.value
+  if (key === 'folder' || key === 'file' || key === 'type') {
+    next = clearCategory(next).query
+  }
+  const edit = editFilter(next, key, value)
+  if (edit.error) {
+    feedback.value = edit.error
+    return
+  }
+  updateQuery(edit.query, true)
+}
+
+async function openHit(target: Hit) {
+  const currentSession = session
+  feedback.value = ''
+  const error = await utools.shellOpenPath(target.path)
+  if (currentSession !== session) return
+  feedback.value = error || `已打开：${fileName(target.path)}`
+}
+function copyPath(target = selectedHit.value) {
+  if (!target) return
+  feedback.value = utools.copyText(target.path) ? '已复制路径' : '复制路径失败'
+}
+function copyFile(target = selectedHit.value) {
+  if (!target) return
+  feedback.value = utools.copyFile(target.path) ? '已复制文件' : '复制文件失败'
+}
+function copyName(target = selectedHit.value) {
+  if (!target) return
+  feedback.value = utools.copyText(fileName(target.path)) ? '已复制文件名' : '复制文件名失败'
+}
+function copyParent(target = selectedHit.value) {
+  if (!target) return
+  feedback.value = utools.copyText(parentPath(target.path)) ? '已复制上级目录' : '复制上级目录失败'
+}
+async function reveal(target = selectedHit.value) {
+  if (!target) return
+  const currentSession = session
+  feedback.value = ''
+  const error = await utools.shellOpenPath(fileManagerPath(target))
+  if (currentSession !== session) return
+  feedback.value = error
+    ? '打开文件管理器失败，请重试'
+    : target.isDir
+      ? '已打开文件夹'
+      : '已打开文件所在文件夹'
+}
+function runContextAction(action: string, hit: Hit) {
+  if (action === 'open') void openHit(hit)
+  else if (action === 'reveal') void reveal(hit)
+  else if (action === 'copyPath') copyPath(hit)
+  else if (action === 'copyFile') copyFile(hit)
+  else if (action === 'copyName') copyName(hit)
+  else if (action === 'copyParent') copyParent(hit)
+}
+
+function onKeydown(event: KeyboardEvent) {
+  const target = event.target as HTMLElement | null
+  if (
+    settingsOpen.value ||
+    event.isComposing ||
+    target?.closest('input, select, summary, [role="separator"]')
+  )
+    return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    search.move(1)
+    void resultList.value?.revealSelected()
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    search.move(-1)
+    void resultList.value?.revealSelected()
+  } else if (
+    event.key === 'Enter' &&
+    selectedHit.value &&
+    !search.busy.value &&
+    (!target?.closest('button') || Boolean(target?.closest('.result-row')))
+  ) {
+    event.preventDefault()
+    if (event.ctrlKey) void reveal()
+    else void openHit(selectedHit.value)
+  } else if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'c') {
+    event.preventDefault()
+    copyPath()
+  } else if (event.ctrlKey && event.key.toLowerCase() === 'c') {
+    event.preventDefault()
+    copyFile()
+  }
+}
+
+function saveSidebarWidth(value: number) {
+  sidebarWidth.value = snapSidebarWidth(value)
+  if (sidebarWidth.value >= sidebarCollapseWidth) {
+    localStorage.setItem('sidebarWidth', String(sidebarWidth.value))
+  }
+}
+
+function onSidebarPointerMove(event: PointerEvent) {
+  if (!sidebarDrag) return
+  event.preventDefault()
+  sidebarWidth.value = clampSidebarWidth(
+    sidebarDrag.startWidth + event.clientX - sidebarDrag.startX,
+  )
+}
+
+function finishSidebarDrag() {
+  if (!sidebarDrag) return
+  sidebarWidth.value = snapSidebarWidth(sidebarWidth.value)
+  sidebarDragging.value = false
+  sidebarDrag = null
+  document.removeEventListener('pointermove', onSidebarPointerMove)
+  document.removeEventListener('pointerup', finishSidebarDrag)
+  document.removeEventListener('pointercancel', finishSidebarDrag)
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  if (sidebarWidth.value >= sidebarCollapseWidth) {
+    localStorage.setItem('sidebarWidth', String(sidebarWidth.value))
+  }
+}
+
+function startSidebarResize(event: PointerEvent) {
+  if (compactViewport.value) return
+  event.preventDefault()
+  sidebarDrag = { startX: event.clientX, startWidth: visibleSidebarWidth.value }
+  sidebarDragging.value = true
+  document.addEventListener('pointermove', onSidebarPointerMove)
+  document.addEventListener('pointerup', finishSidebarDrag)
+  document.addEventListener('pointercancel', finishSidebarDrag)
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+}
+
+function resizeSidebarWithKeyboard(event: KeyboardEvent) {
+  if (compactViewport.value) return
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault()
+    event.stopPropagation()
+    const collapsed = sidebarWidth.value < sidebarCollapseWidth
+    const next =
+      event.key === 'ArrowRight'
+        ? collapsed
+          ? sidebarCollapseWidth
+          : sidebarWidth.value + 8
+        : sidebarWidth.value - 8
+    saveSidebarWidth(next)
+  } else if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault()
+    event.stopPropagation()
+    saveSidebarWidth(event.key === 'Home' ? minSidebarWidth : maxSidebarWidth)
+  }
+}
+
+function onViewportResize() {
+  viewportWidth.value = window.innerWidth
+}
+
+onMounted(() => {
+  window.addEventListener('resize', onViewportResize)
+  utools.onPluginEnter((action) => {
+    const enteredSession = ++session
+    featureMode.value = action.code === 'arke-dialog-switch' ? 'dialog-switch' : 'search'
+    searchReady.value = false
+    search.leave()
+    dialogSwitch.value?.leave()
+    utools.removeSubInput()
+    applyTheme()
+    settingsOpen.value = !connection.configured.value
+    feedback.value = ''
+    hostError.value = ''
+    void connection.enter().then(async () => {
+      if (enteredSession !== session) return
+      if (featureMode.value === 'dialog-switch') {
+        if (connection.configured.value) {
+          await nextTick()
+          if (enteredSession === session) dialogSwitch.value?.start()
+        } else settingsOpen.value = true
+      } else if (connection.configured.value && !settingsOpen.value) {
+        void activateSearch()
+        void connectAndSearch()
+      } else if (connection.connectionState.value === 'success') closeSettings()
+    })
+  })
+  utools.onPluginOut(() => {
+    session += 1
+    search.leave()
+    dialogSwitch.value?.leave()
+    connection.leave()
+    settingsOpen.value = true
+    utools.removeSubInput()
+  })
+  void connection.enter()
+})
+
+onBeforeUnmount(() => {
+  finishSidebarDrag()
+  window.removeEventListener('resize', onViewportResize)
+  session += 1
+  search.leave()
+  dialogSwitch.value?.leave()
+  connection.leave()
+  themeQuery.removeEventListener('change', onSystemThemeChange)
+  utools.removeSubInput()
+})
+</script>
+
+<template>
+  <DialogDirectorySwitch
+    v-if="featureMode === 'dialog-switch'"
+    ref="dialogSwitch"
+    :configured="connection.configured.value"
+    @settings="openSettings"
+  />
+  <main v-else class="app-shell" @keydown="onKeydown">
+    <div class="workspace" :class="{ resizing: sidebarDragging }" :style="workspaceStyle">
+      <FilterSidebar
+        :query="search.query.value"
+        :collapsed="sidebarCollapsed"
+        @category="applyCategory"
+        @edit="applyFilter"
+      />
+      <div
+        class="sidebar-resizer"
+        :class="{ disabled: compactViewport }"
+        role="separator"
+        tabindex="0"
+        aria-label="调整侧边栏宽度"
+        aria-orientation="vertical"
+        :aria-valuenow="visibleSidebarWidth"
+        aria-valuemin="56"
+        aria-valuemax="320"
+        :title="compactViewport ? '窗口较窄，侧边栏保持图标模式' : '拖动调整宽度，双击恢复默认'"
+        :style="{ left: `${visibleSidebarWidth - 4}px` }"
+        @pointerdown="startSidebarResize"
+        @keydown="resizeSidebarWithKeyboard"
+        @dblclick="saveSidebarWidth(defaultSidebarWidth)"
+      ></div>
+      <ResultList
+        ref="resultList"
+        :hits="search.hits.value"
+        :selected-index="search.selectedIndex.value"
+        :phase="search.phase.value"
+        :error-message="search.error.value ? connection.errorMessages[search.error.value] : null"
+        :preview-open="previewOpen"
+        :loading-more="search.loadingMore.value"
+        :load-more-error="
+          search.loadMoreError.value ? connection.errorMessages[search.loadMoreError.value] : null
+        "
+        @select="search.select"
+        @open="openHit"
+        @example="(query) => updateQuery(query, true)"
+        @retry="search.retry"
+        @load-more="search.loadMore"
+        @settings="openSettings"
+        @context-action="runContextAction"
+      >
+        <template #preview>
+          <PreviewPanel
+            :hit="selectedHit"
+            :data="preview.data.value"
+            :object-url="preview.objectUrl.value"
+            :phase="preview.phase.value"
+            :error-message="preview.error.value"
+            @close="previewOpen = false"
+            @retry="preview.retry"
+            @open="openHit"
+          />
+        </template>
+      </ResultList>
+    </div>
+
+    <footer class="statusbar">
+      <div class="status-left">
+        <button
+          class="icon-button"
+          type="button"
+          aria-label="设置"
+          title="设置"
+          @click="openSettings"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M9 15v6" />
+          </svg>
+        </button>
+        <span class="result-summary" :title="resultSummary">{{ resultSummary }}</span>
+      </div>
+      <div class="footer-right">
+        <span v-if="hostError || feedback" :class="{ error: hostError }" role="status">{{
+          hostError || feedback
+        }}</span>
+        <span
+          v-else-if="
+            search.elapsed.value !== null &&
+            (search.phase.value === 'ready' || search.phase.value === 'empty')
+          "
+          >{{
+            search.queryCount.value > 1 ? `首次 ${search.firstElapsed.value} ms · 本次` : '用时'
+          }}
+          {{ search.elapsed.value }} ms</span
+        >
+        <button
+          class="preview-toggle"
+          :class="{ active: previewOpen }"
+          type="button"
+          role="switch"
+          :aria-checked="previewOpen"
+          :aria-label="previewOpen ? '关闭文件预览' : '开启文件预览'"
+          :title="previewOpen ? '关闭文件预览' : '开启文件预览'"
+          @click="previewOpen = !previewOpen"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M15 4v16" />
+          </svg>
+        </button>
+      </div>
+    </footer>
+  </main>
+
+  <div v-if="settingsOpen" class="modal-backdrop">
+    <SettingsPanel
+      :arke-path="connection.settings.value.arkePath"
+      :loading="connection.settingsLoading.value"
+      :error-code="connection.settingsError.value"
+      :choosing="connection.choosing.value"
+      :checking="connection.checking.value"
+      :connection-state="connection.connectionState.value"
+      :connection-error="connection.connectionError.value"
+      :messages="connection.errorMessages"
+      :theme="theme"
+      :theme-options="themeOptions"
+      @choose="choose"
+      @check="connection.check"
+      @theme="theme = $event"
+      @close="closeSettings"
+    />
+  </div>
+</template>

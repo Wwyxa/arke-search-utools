@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <filter id="icon-shadow" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#4A1A0A" flood-opacity="0.24" />
+    </filter>
+
+    <filter id="terracotta-bevel" x="-10%" y="-10%" width="120%" height="120%">
+      <feOffset dx="0" dy="1.75" in="SourceAlpha" result="offTop" />
+      <feGaussianBlur stdDeviation="1.25" in="offTop" result="blurTop" />
+      <feComposite operator="out" in="SourceAlpha" in2="blurTop" result="innerTop" />
+      <feFlood flood-color="#F4A282" flood-opacity="0.58" result="hiColor" />
+      <feComposite operator="in" in="hiColor" in2="innerTop" result="topHighlight" />
+
+      <feOffset dx="0" dy="-1.5" in="SourceAlpha" result="offBot" />
+      <feGaussianBlur stdDeviation="1.5" in="offBot" result="blurBot" />
+      <feComposite operator="out" in="SourceAlpha" in2="blurBot" result="innerBot" />
+      <feFlood flood-color="#4D1506" flood-opacity="0.28" result="shColor" />
+      <feComposite operator="in" in="shColor" in2="innerBot" result="botShadow" />
+
+      <feMerge>
+        <feMergeNode in="SourceGraphic" />
+        <feMergeNode in="botShadow" />
+        <feMergeNode in="topHighlight" />
+      </feMerge>
+    </filter>
+
+    <filter id="wing-bevel" x="-10%" y="-10%" width="120%" height="120%">
+      <feOffset dx="1" dy="1.5" in="SourceAlpha" result="offW" />
+      <feGaussianBlur stdDeviation="1.25" in="offW" result="blurW" />
+      <feComposite operator="out" in="SourceAlpha" in2="blurW" result="innerW" />
+      <feFlood flood-color="#FFE4D0" flood-opacity="0.72" result="wingHiColor" />
+      <feComposite operator="in" in="wingHiColor" in2="innerW" result="wingHighlight" />
+
+      <feMerge>
+        <feMergeNode in="SourceGraphic" />
+        <feMergeNode in="wingHighlight" />
+      </feMerge>
+    </filter>
+
+    <filter id="wing-cast-blur" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="4.5" />
+    </filter>
+
+    <linearGradient id="terracotta-grad" x1="18%" y1="10%" x2="78%" y2="92%">
+      <stop offset="0%" stop-color="#CC603D" />
+      <stop offset="48%" stop-color="#B44B2A" />
+      <stop offset="100%" stop-color="#8B3118" />
+    </linearGradient>
+
+    <linearGradient id="wing-grad" x1="88%" y1="8%" x2="22%" y2="94%">
+      <stop offset="0%" stop-color="#FFC7A6" />
+      <stop offset="22%" stop-color="#F59B69" />
+      <stop offset="58%" stop-color="#E77D47" />
+      <stop offset="100%" stop-color="#D56232" />
+    </linearGradient>
+
+    <radialGradient id="glass-grad" cx="38%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFF9F4" stop-opacity="0.94" />
+      <stop offset="58%" stop-color="#FBE6D7" stop-opacity="0.86" />
+      <stop offset="100%" stop-color="#EAB698" stop-opacity="0.78" />
+    </radialGradient>
+
+    <radialGradient id="glass-inner-shadow" cx="50%" cy="52%" r="50%">
+      <stop offset="76%" stop-color="#6E240E" stop-opacity="0" />
+      <stop offset="93%" stop-color="#6E240E" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#4A1406" stop-opacity="0.28" />
+    </radialGradient>
+
+    <linearGradient id="glass-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.22" />
+    </linearGradient>
+
+    <clipPath id="body-and-glass-clip">
+      <path d="M 50.9 155.7 Q 54.95 163.25 48.95 169.25 L 24.1 194.1 A 14 14 0 0 0 43.9 213.9 L 68.75 189.05 Q 74.75 183.05 82.3 187.1 A 76 76 0 1 0 50.9 155.7 Z" />
+    </clipPath>
+  </defs>
+
+  <g filter="url(#icon-shadow)">
+    <g id="lens-glass">
+      <circle cx="118" cy="120" r="49.5" fill="url(#glass-grad)" />
+      <circle cx="118" cy="120" r="49.5" fill="url(#glass-inner-shadow)" />
+      <path d="M 84.5 108 A 35.5 35.5 0 0 1 106 86.5" fill="none" stroke="url(#glass-sheen)" stroke-width="5.5" stroke-linecap="round" />
+      <circle cx="116" cy="84.5" r="2.75" fill="#FFFFFF" opacity="0.62" />
+      <path d="M 147 137.5 A 34 34 0 0 1 134 150" fill="none" stroke="#FFF4EB" stroke-width="3" stroke-linecap="round" opacity="0.34" />
+    </g>
+
+    <path id="magnifier-body" d="M 50.9 155.7 Q 54.95 163.25 48.95 169.25 L 24.1 194.1 A 14 14 0 0 0 43.9 213.9 L 68.75 189.05 Q 74.75 183.05 82.3 187.1 A 76 76 0 1 0 50.9 155.7 Z M 118 71 A 49 49 0 1 1 118 169 A 49 49 0 1 1 118 71 Z" fill="url(#terracotta-grad)" fill-rule="evenodd" filter="url(#terracotta-bevel)" />
+
+    <g clip-path="url(#body-and-glass-clip)">
+      <path d="M 102 197.05 C 135 183, 168 136, 199 91 C 214.5 68.5, 233 53, 233 32 C 237 59, 229 81, 213 95 C 226 89.5, 239 90, 242 94 C 244 113, 232 129, 213 135 C 225 131.5, 235 133.5, 237.5 138 C 237 157, 217 170, 177 164.5 A 76 76 0 0 1 102 197.05 Z" fill="#3B1004" opacity="0.38" filter="url(#wing-cast-blur)" />
+    </g>
+
+    <path id="arke-wing" d="M 106 195.05 C 139 181, 172 134, 203 89 C 218.5 66.5, 237 51, 237 30 C 241 57, 233 79, 217 93 C 230 87.5, 243 88, 246 92 C 248 111, 236 127, 217 133 C 229 129.5, 239 131.5, 241.5 136 C 241 155, 221 168, 181 162.5 A 76 76 0 0 1 106 195.05 Z" fill="url(#wing-grad)" filter="url(#wing-bevel)" />
+  </g>
+</svg>

@@ -1,0 +1,7 @@
+# 本地参考仓库与开发技能
+/reference/
+/.agents/
+
+# npm 依赖与构建产物
+/node_modules/
+/dist/

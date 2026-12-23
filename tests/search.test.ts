@@ -1,0 +1,239 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import type { ArkeServices, ServiceResult, SearchData } from '../shared/contracts'
+import { useSearch } from '../src/search/useSearch'
+import { SEARCH_MAX_LIMIT, SEARCH_PAGE_SIZE } from '../shared/query'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise
+  })
+  return { promise, resolve }
+}
+
+function services(): ArkeServices {
+  return {
+    getSettings: vi.fn(),
+    discoverArke: vi.fn(),
+    chooseArke: vi.fn(),
+    checkConnection: vi.fn(),
+    search: vi.fn<ArkeServices['search']>(),
+    cancelSearch: vi.fn(),
+    getOpenedFolders: vi.fn(),
+    cancelOpenedFolders: vi.fn(),
+    switchDialogDirectory: vi.fn(),
+    preview: vi.fn<ArkeServices['preview']>(),
+    cancelPreview: vi.fn(),
+  }
+}
+
+function makeHits(count: number, offset = 0) {
+  return Array.from({ length: count }, (_, index) => ({
+    path: `D:\\file-${offset + index}.txt`,
+    isDir: false,
+    size: null,
+  }))
+}
+
+async function settle() {
+  await Promise.resolve()
+  await Promise.resolve()
+}
+
+afterEach(() => vi.useRealTimers())
+
+describe('useSearch', () => {
+  it('debounces input and only submits the latest query', async () => {
+    vi.useFakeTimers()
+    const api = services()
+    vi.mocked(api.search).mockResolvedValue({ status: 'ok', data: { hits: [] } })
+    const enabled = ref(true)
+    const search = useSearch(api, enabled)
+    search.setQuery('报')
+    search.setQuery('报告')
+    await vi.advanceTimersByTimeAsync(149)
+    expect(api.search).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(api.search).toHaveBeenCalledTimes(1)
+    expect(api.search).toHaveBeenCalledWith(1, '报告', SEARCH_PAGE_SIZE)
+    expect(search.phase.value).toBe('empty')
+  })
+
+  it('ignores an earlier response after the query changes', async () => {
+    const api = services()
+    const first = deferred<ServiceResult<SearchData>>()
+    const second = deferred<ServiceResult<SearchData>>()
+    vi.mocked(api.search).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    const search = useSearch(api, ref(true))
+    search.setQuery('old', true)
+    search.setQuery('new', true)
+    second.resolve({
+      status: 'ok',
+      data: { hits: [{ path: 'D:\\new.txt', isDir: false, size: 0 }] },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(search.selected.value?.path).toBe('D:\\new.txt')
+    first.resolve({
+      status: 'ok',
+      data: { hits: [{ path: 'D:\\old.txt', isDir: false, size: null }] },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(search.selected.value?.path).toBe('D:\\new.txt')
+  })
+
+  it('blocks content queries without starting Arke', async () => {
+    const api = services()
+    const search = useSearch(api, ref(true))
+    search.setQuery('报告 content:demo', true)
+    await Promise.resolve()
+    expect(api.search).not.toHaveBeenCalled()
+    expect(search.error.value).toBe('content_unsupported')
+  })
+
+  it('keeps selection in range and clears results when cleared', async () => {
+    const api = services()
+    vi.mocked(api.search).mockResolvedValue({
+      status: 'ok',
+      data: {
+        hits: [
+          { path: 'D:\\a.txt', isDir: false, size: null },
+          { path: 'D:\\b.txt', isDir: false, size: 12 },
+        ],
+      },
+    })
+    const search = useSearch(api, ref(true))
+    search.setQuery('txt', true)
+    await Promise.resolve()
+    await Promise.resolve()
+    search.move(1)
+    expect(search.selected.value?.path).toBe('D:\\b.txt')
+    expect(search.searchId.value).toBe(1)
+    search.setQuery('', true)
+    expect(search.hits.value).toEqual([])
+    expect(search.searchId.value).toBeNull()
+    expect(api.cancelSearch).toHaveBeenCalledWith(1)
+    expect(search.phase.value).toBe('idle')
+  })
+
+  it('loads more by increasing the limit and preserves the selected path', async () => {
+    const api = services()
+    vi.mocked(api.search)
+      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(SEARCH_PAGE_SIZE) } })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: {
+          hits: [{ path: 'D:\\new-first.txt', isDir: false, size: null }, ...makeHits(99)],
+        },
+      })
+      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(120) } })
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    search.select(7)
+    await search.loadMore()
+
+    expect(api.search).toHaveBeenNthCalledWith(2, 2, 'txt', 100)
+    expect(search.hits.value).toHaveLength(100)
+    expect(search.hits.value[0]?.path).toBe('D:\\file-0.txt')
+    expect(search.selected.value?.path).toBe('D:\\file-7.txt')
+    expect(search.selectedIndex.value).toBe(7)
+    expect(search.previewSelectedIndex.value).toBe(8)
+    expect(search.hasMore.value).toBe(true)
+
+    await search.loadMore()
+
+    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', 200)
+    expect(search.hits.value).toHaveLength(121)
+    expect(search.hasMore.value).toBe(false)
+  })
+
+  it('does not start concurrent load-more requests', async () => {
+    const api = services()
+    const pending = deferred<ServiceResult<SearchData>>()
+    vi.mocked(api.search)
+      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(SEARCH_PAGE_SIZE) } })
+      .mockReturnValueOnce(pending.promise)
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    const loading = search.loadMore()
+    await search.loadMore()
+
+    expect(api.search).toHaveBeenCalledTimes(2)
+    expect(search.loadingMore.value).toBe(true)
+
+    pending.resolve({ status: 'ok', data: { hits: makeHits(100) } })
+    await loading
+    expect(search.loadingMore.value).toBe(false)
+  })
+
+  it('keeps existing hits when loading more fails and allows retry', async () => {
+    const api = services()
+    vi.mocked(api.search)
+      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(SEARCH_PAGE_SIZE) } })
+      .mockResolvedValueOnce({ status: 'error', code: 'unavailable' })
+      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(75) } })
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    await search.loadMore()
+
+    expect(search.hits.value).toHaveLength(SEARCH_PAGE_SIZE)
+    expect(search.phase.value).toBe('ready')
+    expect(search.loadMoreError.value).toBe('unavailable')
+    expect(search.searchId.value).toBeNull()
+
+    await search.loadMore()
+
+    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', 100)
+    expect(search.hits.value).toHaveLength(75)
+    expect(search.loadMoreError.value).toBeNull()
+    expect(search.hasMore.value).toBe(false)
+  })
+
+  it('stops at the Arke limit even when every response is full', async () => {
+    const api = services()
+    vi.mocked(api.search).mockImplementation(
+      async (_requestId, _query, limit = SEARCH_PAGE_SIZE) => ({
+        status: 'ok',
+        data: { hits: makeHits(limit) },
+      }),
+    )
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    while (search.hasMore.value) await search.loadMore()
+
+    expect(api.search).toHaveBeenLastCalledWith(6, 'txt', SEARCH_MAX_LIMIT)
+    expect(search.hits.value).toHaveLength(SEARCH_MAX_LIMIT)
+    expect(search.hasMore.value).toBe(false)
+  })
+
+  it('caps appended results when new responses contain disjoint paths', async () => {
+    const api = services()
+    let offset = 0
+    vi.mocked(api.search).mockImplementation(
+      async (_requestId, _query, limit = SEARCH_PAGE_SIZE) => {
+        const hits = makeHits(limit, offset)
+        offset += limit
+        return { status: 'ok', data: { hits } }
+      },
+    )
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    while (search.hasMore.value) await search.loadMore()
+
+    expect(search.hits.value).toHaveLength(SEARCH_MAX_LIMIT)
+    expect(new Set(search.hits.value.map((hit) => hit.path)).size).toBe(SEARCH_MAX_LIMIT)
+    expect(search.hasMore.value).toBe(false)
+  })
+})

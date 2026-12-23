@@ -1,0 +1,19 @@
+{
+  "main": "index.html",
+  "logo": "logo.png",
+  "preload": "preload.js",
+  "features": [
+    {
+      "code": "arke-search",
+      "description": "使用 Arke 搜索文件和文件夹",
+      "platform": "win32",
+      "cmds": ["Arke 搜索", "as"]
+    },
+    {
+      "code": "arke-dialog-switch",
+      "description": "将文件对话框切换到 Arke 已打开的文件夹",
+      "platform": "win32",
+      "cmds": ["Arke 切换目录", "切换 Arke 目录"]
+    }
+  ]
+}

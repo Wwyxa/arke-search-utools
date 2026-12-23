@@ -1,0 +1,47 @@
+{
+  "name": "arke-search-utools",
+  "version": "1.0.0",
+  "description": "在 uTools 中搜索 Arke 已索引的文件和文件夹",
+  "license": "MIT",
+  "private": true,
+  "keywords": [
+    "arke",
+    "utools",
+    "file-search",
+    "file-manager"
+  ],
+  "type": "commonjs",
+  "packageManager": "npm@11.21.2",
+  "engines": {
+    "node": "24.x",
+    "npm": "11.x"
+  },
+  "scripts": {
+    "dev": "node --watch-path=src --watch-path=bridge --watch-path=shared --watch-path=public --watch-path=index.html --watch-path=scripts --watch-path=vite.config.mts --watch-path=tsconfig.json scripts/build.mjs",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.bridge.json && tsc --noEmit -p tsconfig.tools.json",
+    "lint": "oxlint src bridge shared tests scripts vite.config.mts",
+    "format:check": "prettier --check \"src/**/*.{ts,vue,css}\" \"bridge/**/*.ts\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.mjs\" \"package.json\" \"tsconfig*.json\" \"vite.config.mts\" \"index.html\" \"public/plugin.json\" \".prettierrc.json\"",
+    "test": "vitest run",
+    "build": "node scripts/build.mjs",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build"
+  },
+  "dependencies": {
+    "dompurify": "3.5.1",
+    "marked": "18.4.2",
+    "pdfjs-dist": "5.6.205",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "@types/jsdom": "27.0.0",
+    "@vitejs/plugin-vue": "6.1.1",
+    "esbuild": "0.28.2",
+    "jsdom": "27.4.0",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "vite": "8.4.4",
+    "vitest": "4.1.12",
+    "vue-tsc": "3.4.2"
+  }
+}
