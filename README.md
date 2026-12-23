@@ -1,10 +1,8 @@
 # Arke Search for uTools
 
-在 uTools 中搜索 Arke 已建立索引的文件和文件夹。
-
 [English](./README.en.md)
 
-A [uTools](https://www.u-tools.cn) plugin for [Arke](https://github.com/Koimsurai/Arke): type a file name or a filter such as `ext:pdf dm:7d`, then open, reveal or copy the selected item from the results. A separate entry switches a Windows Open/Save As dialog to folders you have opened in Arke.
+在 uTools 中搜索 Arke 已建立索引的文件和文件夹，支持打开、定位、复制与预览，并可将 Windows 文件对话框切换到 Arke 已打开的文件夹。
 
 ## 功能
 
@@ -15,9 +13,7 @@ A [uTools](https://www.u-tools.cn) plugin for [Arke](https://github.com/Koimsura
 
 ## 安装
 
-1. 下载发布包并解压，得到 `dist` 文件夹
-2. 打开 uTools 开发者工具，加载该文件夹中的 `plugin.json`；或通过"本地插件"导入发布包
-3. 输入 `as` 或 `Arke 搜索` 进入插件，首次进入会自动查找本机 Arke
+推荐方式：在 uTools 插件市场搜索 **Arke-search** 安装。
 
 使用前提：Windows 10 / 11，本机安装并运行 **Arke 0.12.0 或更高版本**，已完成首次索引。插件不自动启动 Arke，也不修改 Arke 的设置。
 

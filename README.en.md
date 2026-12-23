@@ -2,20 +2,18 @@
 
 [简体中文](./README.md)
 
-A [uTools](https://www.u-tools.cn) plugin for [Arke](https://github.com/Koimsurai/Arke): search files and folders indexed by Arke, then open, reveal or copy the selected item. A separate entry switches a Windows Open/Save As dialog to folders you have opened in Arke.
+Search files and folders indexed by Arke from uTools, with opening, revealing, copying and preview, plus directory switching for Windows file dialogs.
 
 ## Features
 
 - **Search** (entry `Arke 搜索` / `as`): type to search, results follow Arke's default order; open, reveal in the default file manager, copy the full path, or copy the file
-- **Advanced filters**: type, extension, size and date filters share one editable query text with hand-written syntax
+- **Advanced filters**: type, extension, size and modified-date conditions; hand-written syntax and filter controls share one query text
 - **Preview** (off by default): text and code, Markdown render/source toggle, paginated PDF, static images, media playback and archive listings
 - **Directory switch** (entry `Arke 切换目录` / `切换 Arke 目录`): lists folders open in Arke's windows, tabs and panes, and jumps the original Windows Open/Save As dialog to the chosen folder
 
 ## Install
 
-1. Download the release archive and extract the `dist` folder
-2. Load `plugin.json` inside it with the uTools developer tools, or import the archive through "local plugins"
-3. Type `as` or `Arke 搜索`; the plugin auto-discovers Arke on first run
+**Recommended**: install **Arke-search** from the [uTools plugin marketplace](https://www.u-tools.cn).
 
 Requirements: Windows 10 / 11, **Arke 0.12.0 or newer** running with a completed first index. The plugin never starts Arke itself and never changes its settings.
 
