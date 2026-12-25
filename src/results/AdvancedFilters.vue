@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { parseFilters, type FilterKey } from '../search/filters'
+import { parseFilters, savedFilterName, type FilterKey } from '../search/filters'
 import FilterSelect from './FilterSelect.vue'
 const sizeOptions = [
   { value: '', label: '不限' },
@@ -15,16 +15,24 @@ const dateOptions = [
   { value: '7d', label: '最近 7 天' },
   { value: '30d', label: '最近 30 天' },
 ]
-const props = defineProps<{ query: string }>()
-const emit = defineEmits<{ edit: [key: FilterKey, value: string | null] }>()
+const props = defineProps<{ query: string; scope: 'computer' | 'folder' }>()
+const emit = defineEmits<{ edit: [key: FilterKey, value: string | null]; save: [name: string] }>()
 const filters = computed(() => parseFilters(props.query))
 const details = ref<HTMLDetailsElement | null>(null)
+const saveName = ref('')
 const current = (key: FilterKey) => filters.value.find((filter) => filter.key === key)?.value ?? ''
 function value(event: Event) {
   return (event.target as HTMLInputElement | HTMLSelectElement).value.trim() || null
 }
 function apply(value: string | null, key: FilterKey) {
   emit('edit', key, value)
+  details.value?.removeAttribute('open')
+  utools.subInputFocus()
+}
+function saveCurrent() {
+  if (filters.value.length === 0 && props.scope !== 'folder') return
+  emit('save', saveName.value.trim())
+  saveName.value = ''
   details.value?.removeAttribute('open')
   utools.subInputFocus()
 }
@@ -49,7 +57,7 @@ function apply(value: string | null, key: FilterKey) {
             :title="`移除 ${filter.text}`"
             @click="emit('edit', filter.key, null)"
           >
-            {{ filter.text }} <span>×</span>
+            {{ filter.text }}
           </button>
         </div>
       </div>
@@ -82,6 +90,17 @@ function apply(value: string | null, key: FilterKey) {
           @change="apply(value($event), 'dm')"
         />
       </label>
+      <div v-if="filters.length || scope === 'folder'" class="popover-section">
+        <span class="popover-title">保存当前查询</span>
+        <div class="save-row">
+          <input
+            v-model="saveName"
+            :placeholder="savedFilterName(query)"
+            @keyup.enter="saveCurrent"
+          />
+          <button type="button" class="save-button" @click="saveCurrent">保存</button>
+        </div>
+      </div>
     </div>
   </details>
 </template>

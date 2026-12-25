@@ -8,7 +8,15 @@ import { usePreview } from '../preview/usePreview'
 import SettingsPanel from '../settings/SettingsPanel.vue'
 import { useConnection } from '../settings/useConnection'
 import { useSearch } from '../search/useSearch'
-import { clearCategory, editFilter, type FilterKey } from '../search/filters'
+import { useSavedFilters } from '../search/useSavedFilters'
+import {
+  clearCategory,
+  editFilter,
+  savedFilterName,
+  type FilterKey,
+  type SavedFilter,
+} from '../search/filters'
+import type { SavedQuery } from '../search/useSavedFilters'
 import { resolveTheme, themeOptions, type Theme } from './theme'
 import { fileName, fileManagerPath, parentPath } from '../results/paths'
 import {
@@ -45,6 +53,7 @@ watch(previewOpen, (value) => localStorage.setItem('previewOpen', String(value))
 const hostError = ref('')
 const feedback = ref('')
 const search = useSearch(window.services, searchReady)
+const savedFilters = useSavedFilters()
 const resultList = ref<InstanceType<typeof ResultList> | null>(null)
 const windowSearch = ref(false)
 const folderResolving = ref(false)
@@ -379,6 +388,54 @@ function applyFilter(key: FilterKey, value: string | null) {
   updateQuery(edit.query, true)
 }
 
+function currentQuery(): SavedQuery {
+  return {
+    text: search.query.value,
+    scope: search.scope.value,
+    path: search.path.value,
+  }
+}
+
+function applySavedFilter(filter: SavedFilter) {
+  feedback.value = ''
+  if (filter.scope === 'folder' && filter.path) {
+    applyFolderScope(filter.path, displayNameFor(filter.path))
+    search.setQuery(queryWithoutFolderPrefix(filter.text, filter.path), true)
+  } else {
+    folderScope.value = null
+    search.setScope('computer', null, null)
+    search.setQuery(filter.text, true)
+  }
+  if (!settingsOpen.value) utools.subInputFocus()
+}
+
+function saveCurrentFilter(name: string) {
+  const query = currentQuery()
+  const saved = savedFilters.save(name.trim() || savedFilterName(query.text), query)
+  feedback.value = `已保存查询「${saved.name}」`
+}
+
+function renameSavedFilter(filter: SavedFilter, name: string) {
+  savedFilters.rename(filter.id, name)
+  feedback.value = `已重命名为「${name}」`
+}
+
+function updateSavedFilter(filter: SavedFilter) {
+  savedFilters.update(filter.id, currentQuery())
+  feedback.value = `已将「${filter.name}」更新为当前查询`
+}
+
+function removeSavedFilter(filter: SavedFilter) {
+  savedFilters.remove(filter.id)
+  feedback.value = `已删除筛选「${filter.name}」`
+}
+
+function exitFolderScope() {
+  resetWindowScope()
+  updateQuery('', true)
+  feedback.value = '已退出文件夹搜索'
+}
+
 async function openHit(target: Hit) {
   const currentSession = session
   feedback.value = ''
@@ -696,8 +753,17 @@ onBeforeUnmount(() => {
       <FilterSidebar
         :query="search.query.value"
         :collapsed="sidebarCollapsed"
+        :scope="search.scope.value"
+        :folder-name="folderScope?.displayName ?? ''"
+        :saved-filters="savedFilters.filters.value"
         @category="applyCategory"
         @edit="applyFilter"
+        @save="saveCurrentFilter"
+        @apply="applySavedFilter"
+        @rename="renameSavedFilter"
+        @update="updateSavedFilter"
+        @remove="removeSavedFilter"
+        @exit-folder="exitFolderScope"
       />
       <div
         class="sidebar-resizer"

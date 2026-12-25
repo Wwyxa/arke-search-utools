@@ -1,13 +1,71 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { parseFilters, type FilterKey } from '../search/filters'
+import { computed, ref } from 'vue'
+import { parseFilters, type FilterKey, type SavedFilter } from '../search/filters'
+import { useCategoryCustomization } from '../search/useCategoryCustomization'
 import AdvancedFilters from './AdvancedFilters.vue'
+import CategoryMenu from './CategoryMenu.vue'
+import SavedFilterMenu, { type SavedFilterAction } from './SavedFilterMenu.vue'
 
-const props = defineProps<{ query: string; collapsed: boolean }>()
+const props = defineProps<{
+  query: string
+  collapsed: boolean
+  scope: 'computer' | 'folder'
+  folderName: string
+  savedFilters: SavedFilter[]
+}>()
 const emit = defineEmits<{
   category: [value: string | null]
   edit: [key: FilterKey, value: string | null]
+  save: [name: string]
+  exitFolder: []
+  apply: [filter: SavedFilter]
+  rename: [filter: SavedFilter, name: string]
+  update: [filter: SavedFilter]
+  remove: [filter: SavedFilter]
 }>()
+
+const menuFilter = ref<SavedFilter | null>(null)
+const savedMenuX = ref(0)
+const savedMenuY = ref(0)
+const categoryCustomization = useCategoryCustomization()
+const { displayName } = categoryCustomization
+const menuCategory = ref<string | null>(null)
+const categoryMenuX = ref(0)
+const categoryMenuY = ref(0)
+const categoryTemplate = ref<'edit' | 'manage'>('edit')
+
+function openCategoryMenu(event: MouseEvent, label: string) {
+  menuCategory.value = label
+  categoryMenuX.value = event.clientX
+  categoryMenuY.value = event.clientY
+  categoryTemplate.value = 'edit'
+}
+
+function openCategoryManagement(event: MouseEvent) {
+  categoryTemplate.value = 'manage'
+  categoryMenuX.value = event.clientX
+  categoryMenuY.value = event.clientY
+}
+
+function openSavedMenu(event: MouseEvent, filter: SavedFilter) {
+  menuFilter.value = filter
+  savedMenuX.value = event.clientX
+  savedMenuY.value = event.clientY
+}
+
+function onSavedMenuAction(action: SavedFilterAction) {
+  const filter = menuFilter.value
+  menuFilter.value = null
+  if (!filter) return
+  if (action === 'update') emit('update', filter)
+  else if (action === 'remove') emit('remove', filter)
+}
+
+function emitSave(name: string) {
+  emit('save', name)
+}
+
+const savedItems = computed(() => props.savedFilters.map((filter) => ({ filter })))
 
 const categories: Array<{ label: string; value: string | null; icon: string }> = [
   { label: '全部', value: null, icon: 'grid' },
@@ -23,6 +81,9 @@ const categories: Array<{ label: string; value: string | null; icon: string }> =
 ]
 
 const filters = computed(() => parseFilters(props.query))
+const visibleCategories = computed(() =>
+  categories.filter((category) => !categoryCustomization.hidden.value.includes(category.label)),
+)
 const selected = computed(() => {
   const type = filters.value.find((item) => item.key === 'type')?.value
   const folder = filters.value.find((item) => item.key === 'folder')
@@ -45,14 +106,15 @@ const selected = computed(() => {
   <aside class="filter-sidebar" :class="{ collapsed }">
     <nav class="category-nav" aria-label="搜索分类">
       <button
-        v-for="category in categories"
+        v-for="category in visibleCategories"
         :key="category.label"
         type="button"
         class="category"
         :class="{ active: selected === category.label }"
         :aria-pressed="selected === category.label"
-        :title="collapsed ? category.label : undefined"
+        :title="collapsed ? displayName(category.label) : undefined"
         @click="emit('category', category.value)"
+        @contextmenu.prevent="openCategoryMenu($event, category.label)"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path
@@ -74,11 +136,53 @@ const selected = computed(() => {
           <path v-else-if="category.icon === 'app'" d="M4 4h16v16H4zm5 5h6v6H9z" />
           <path v-else d="M6 3h8l4 4v14H6zm8 0v5h4" />
         </svg>
-        <span>{{ category.label }}</span>
+        <span>{{ displayName(category.label) }}</span>
+      </button>
+      <button
+        v-for="item in savedItems"
+        :key="item.filter.id"
+        type="button"
+        class="category saved-category"
+        :title="item.filter.name"
+        @click="emit('apply', item.filter)"
+        @contextmenu.prevent="openSavedMenu($event, item.filter)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 3h12v18l-6-4-6 4zM9 9h6m-6 4h6" />
+        </svg>
+        <span>{{ item.filter.name }}</span>
+      </button>
+      <button
+        v-if="categoryCustomization.hidden.value.length"
+        class="category category-manage"
+        type="button"
+        title="管理隐藏的分类"
+        @click="openCategoryManagement"
+        @contextmenu.prevent="openCategoryManagement"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 6h16M7 12h10m-7 6h4" />
+        </svg>
+        <span>管理</span>
       </button>
     </nav>
     <div class="sidebar-filter-tools">
-      <div v-if="filters.length" class="sidebar-filters" aria-label="当前筛选条件">
+      <div
+        v-if="filters.length || folderName"
+        class="sidebar-filters"
+        aria-label="当前筛选条件与范围"
+      >
+        <button
+          v-if="folderName"
+          class="chip folder-chip"
+          type="button"
+          title="点击退出文件夹搜索"
+          @click="emit('exitFolder')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h7l2 2h9v11H3z" />
+          </svg>
+        </button>
         <button
           v-for="filter in filters"
           :key="`${filter.start}-${filter.text}`"
@@ -87,10 +191,43 @@ const selected = computed(() => {
           :title="`移除 ${filter.text}`"
           @click="emit('edit', filter.key, null)"
         >
-          {{ filter.text }} <span>×</span>
+          {{ filter.text }}
         </button>
       </div>
-      <AdvancedFilters :query="query" @edit="(key, value) => emit('edit', key, value)" />
+      <AdvancedFilters
+        :query="query"
+        :scope="scope"
+        @edit="(key, value) => emit('edit', key, value)"
+        @save="emitSave"
+      />
     </div>
+    <SavedFilterMenu
+      v-if="menuFilter"
+      :filter="menuFilter"
+      :x="savedMenuX"
+      :y="savedMenuY"
+      @action="onSavedMenuAction"
+      @rename="(filter, name) => emit('rename', filter, name)"
+      @close="menuFilter = null"
+    />
+    <CategoryMenu
+      v-if="menuCategory && categoryTemplate === 'edit'"
+      :label="menuCategory"
+      :customized="Boolean(categoryCustomization.renames.value[menuCategory])"
+      :x="categoryMenuX"
+      :y="categoryMenuY"
+      @rename="(name) => categoryCustomization.rename(menuCategory ?? '', name)"
+      @restore-name="() => categoryCustomization.restoreName(menuCategory ?? '')"
+      @hide="() => categoryCustomization.hide(menuCategory ?? '')"
+      @close="menuCategory = null"
+    />
+    <CategoryMenu
+      v-else-if="menuCategory"
+      :hidden-labels="categoryCustomization.hidden.value"
+      :x="categoryMenuX"
+      :y="categoryMenuY"
+      @show="(label) => categoryCustomization.show(label)"
+      @close="menuCategory = null"
+    />
   </aside>
 </template>

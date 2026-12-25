@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { lockSidebarResize } from './menuOpen'
 import type { Hit } from '../../shared/contracts'
 
 export type ContextAction =
@@ -56,6 +57,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+lockSidebarResize()
 onMounted(async () => {
   document.addEventListener('pointerdown', onPointerdown, true)
   document.addEventListener('keydown', onKeydown, true)

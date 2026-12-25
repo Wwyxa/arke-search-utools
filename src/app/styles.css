@@ -139,9 +139,6 @@ p {
   font-size: 12px;
   white-space: nowrap;
 }
-.chip span {
-  margin-left: 5px;
-}
 .advanced-filters {
   position: relative;
   font-size: 12px;
@@ -359,9 +356,14 @@ p {
   touch-action: none;
 }
 .sidebar-resizer:hover,
+.sidebar-resizer:active,
 .sidebar-resizer:focus-visible {
   background: color-mix(in srgb, var(--primary) 18%, transparent);
   outline: none;
+}
+.menu-open .sidebar-resizer {
+  pointer-events: none;
+  cursor: default;
 }
 .sidebar-resizer.disabled {
   cursor: default;
@@ -380,6 +382,7 @@ p {
   padding: 9px 0;
 }
 .filter-sidebar.collapsed .category span,
+.filter-sidebar.collapsed .saved-category span,
 .filter-sidebar.collapsed .sidebar-filters,
 .filter-sidebar.collapsed .summary-label {
   display: none;
@@ -396,6 +399,11 @@ p {
   padding: 8px 10px 10px;
   border-top: 1px solid var(--border);
 }
+.folder-chip svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+}
 .sidebar-filters {
   display: flex;
   flex-wrap: wrap;
@@ -403,6 +411,52 @@ p {
   max-height: 116px;
   overflow-y: auto;
   margin-bottom: 6px;
+}
+.saved-category svg path {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.8;
+}
+.rename-row {
+  display: grid;
+  gap: 6px;
+}
+.rename-row input {
+  width: 100%;
+  min-height: 30px;
+  border: 1px solid var(--primary);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  padding: 5px 8px;
+}
+.rename-confirm {
+  min-height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.save-row {
+  display: grid;
+  gap: 6px;
+}
+.save-button {
+  min-height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--primary);
+  color: var(--primary-contrast, #fff);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.save-button:hover {
+  filter: brightness(1.08);
 }
 .category {
   width: 100%;
@@ -1119,7 +1173,7 @@ kbd {
 .context-menu {
   position: fixed;
   z-index: 40;
-  width: 232px;
+  width: 176px;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1142,7 +1196,12 @@ kbd {
   font-weight: 600;
 }
 .context-heading span {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 11px;
 }

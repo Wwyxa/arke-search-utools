@@ -16,6 +16,14 @@ export interface FilterEdit {
   error: string | null
 }
 
+export interface SavedFilter {
+  id: string
+  name: string
+  text: string
+  scope: 'computer' | 'folder'
+  path: string | null
+}
+
 export function tokenizeQuery(query: string): QueryToken[] {
   const tokens: QueryToken[] = []
   let start = -1
@@ -132,4 +140,8 @@ export function editFilter(query: string, key: FilterKey, value: string | null):
   if (value === null) return { query, error: null }
   const prefix = query.trim().length === 0 ? '' : `${query.trimEnd()} `
   return { query: `${prefix}${key}:${value}`, error: null }
+}
+
+export function savedFilterName(query: string): string {
+  return query.trim() || '未命名筛选'
 }
