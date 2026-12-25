@@ -24,15 +24,20 @@
           "type": "window",
           "label": "窗口目录内搜索",
           "match": {
-            "app": [
-              "explorer.exe",
-              "SearchApp.exe",
-              "SearchHost.exe",
-              "FESearchHost.exe",
-              "prevhost.exe",
-              "arke.exe"
-            ]
+            "app": ["explorer.exe", "arke.exe"]
           }
+        }
+      ]
+    },
+    {
+      "code": "arke-folder-search",
+      "description": "在指定文件夹及子目录中搜索",
+      "platform": "win32",
+      "cmds": [
+        {
+          "type": "files",
+          "fileType": "directory",
+          "label": "在此文件夹内搜索"
         }
       ]
     }

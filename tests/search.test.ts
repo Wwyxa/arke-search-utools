@@ -101,6 +101,29 @@ describe('useSearch', () => {
     expect(search.selected.value?.path).toBe('D:\\new.txt')
   })
 
+  it('ignores cancelled responses so the newest query owns the phase', async () => {
+    const api = services()
+    const cancelled = deferred<ServiceResult<SearchData>>()
+    const fresh = deferred<ServiceResult<SearchData>>()
+    vi.mocked(api.search).mockReturnValueOnce(cancelled.promise).mockReturnValueOnce(fresh.promise)
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    search.setQuery('pdf', true)
+    expect(search.phase.value).toBe('loading')
+    cancelled.resolve({ status: 'cancelled' })
+    await settle()
+    expect(search.phase.value).toBe('loading')
+    expect(search.hits.value).toEqual([])
+    fresh.resolve({
+      status: 'ok',
+      data: { hits: makeHits(1), more: false, total: 1 },
+    })
+    await settle()
+    expect(search.phase.value).toBe('ready')
+    expect(search.hits.value).toHaveLength(1)
+  })
+
   it('blocks content queries without starting Arke', async () => {
     const api = services()
     const search = useSearch(api, ref(true))
@@ -108,6 +131,25 @@ describe('useSearch', () => {
     await Promise.resolve()
     expect(api.search).not.toHaveBeenCalled()
     expect(search.error.value).toBe('content_unsupported')
+  })
+
+  it('allows content queries inside a confirmed folder scope', async () => {
+    const api = services()
+    vi.mocked(api.search).mockResolvedValue({
+      status: 'ok',
+      data: { hits: [], more: false, total: null },
+    })
+    const search = useSearch(api, ref(true))
+    search.setScope('folder', 'D:\\Work', null)
+    search.setQuery('content:demo', true)
+    await settle()
+    expect(api.search).toHaveBeenCalledTimes(1)
+    expect(api.search).toHaveBeenCalledWith(1, 'content:demo', {
+      scope: 'folder',
+      path: 'D:\\Work',
+      limit: SEARCH_PAGE_SIZE,
+    })
+    expect(search.error.value).toBeNull()
   })
 
   it('keeps selection in range and clears results when cleared', async () => {

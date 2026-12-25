@@ -214,6 +214,13 @@ p {
   flex-wrap: wrap;
   gap: 6px;
 }
+.filter-popover select {
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
 .filter-popover label {
   display: grid;
   gap: 7px;
@@ -430,11 +437,22 @@ p {
   min-width: 0;
   min-height: 0;
   position: relative;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--bg);
 }
 .result-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
   padding: 5px 8px;
+}
+.empty-state,
+.error-state {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 .result-row {
   position: relative;
@@ -456,6 +474,13 @@ p {
 .result-row.selected {
   background: var(--selected);
   box-shadow: inset 2px 0 0 var(--primary);
+}
+.result-row.multi-selected {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--primary) 55%, transparent);
+}
+.result-summary {
+  margin-left: 14px;
 }
 .result-row.selected .name-text {
   color: var(--primary);
@@ -538,6 +563,7 @@ p {
   text-align: center;
   color: var(--muted);
 }
+
 .empty-state h2 {
   font-size: 16px;
   color: var(--text);
@@ -558,18 +584,19 @@ p {
   font-size: 32px;
 }
 .syntax-tips {
-  width: min(360px, 100%);
+  width: 100%;
   margin-top: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
 }
 .syntax-tips summary {
   width: fit-content;
   margin: 0 auto;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: 5px;
   cursor: pointer;
   list-style: none;
+  font-size: 12px;
 }
 .syntax-tips summary:hover {
   background: var(--surface-hover);
@@ -580,25 +607,31 @@ p {
 }
 .syntax-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 14px;
-  margin: 12px 0;
-  padding: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin: 8px 0;
+  padding: 10px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--surface);
   text-align: left;
-  max-height: 280px;
-  overflow-y: auto;
+  max-height: none;
+  overflow: visible;
 }
 .syntax-grid span {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
 }
 .syntax-grid code {
   width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--primary);
+}
+.syntax-item.warn code {
+  color: var(--error);
 }
 .privacy-note {
   margin-top: 6px;

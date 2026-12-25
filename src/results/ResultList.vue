@@ -22,6 +22,7 @@ const emit = defineEmits<{
   loadMore: []
   settings: []
   contextAction: [action: ContextAction, hit: Hit]
+  copySelected: [paths: string[]]
 }>()
 
 const context = ref<{ hit: Hit; x: number; y: number } | null>(null)
@@ -31,6 +32,11 @@ const rows = computed(() => props.hits.map((hit, index) => ({ hit, index })))
 const sentinel = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
+
+const selectedPaths = ref<Set<string>>(new Set())
+const focusIndex = ref(0)
+const multiSelect = computed(() => selectedPaths.value.size > 1)
+const focusHit = computed(() => props.hits[focusIndex.value] ?? null)
 
 async function revealSelected() {
   await nextTick()
@@ -98,10 +104,62 @@ watch(
   },
 )
 
+function onRowClick(event: MouseEvent, hit: Hit, index: number) {
+  focusIndex.value = index
+  if (event.ctrlKey || event.metaKey) {
+    const next = new Set(selectedPaths.value)
+    if (next.has(hit.path)) next.delete(hit.path)
+    else next.add(hit.path)
+    selectedPaths.value = next
+    emit('select', index)
+    return
+  }
+  if (event.shiftKey && selectedPaths.value.size > 0) {
+    const anchor = Math.max(0, Math.min(focusIndex.value, props.hits.length - 1))
+    const from = Math.min(anchor, index)
+    const to = Math.max(anchor, index)
+    selectedPaths.value = new Set(props.hits.slice(from, to + 1).map((item) => item.path))
+    emit('select', index)
+    return
+  }
+  selectedPaths.value = new Set([hit.path])
+  emit('select', index)
+}
+
 function showContext(event: MouseEvent, hit: Hit, index: number) {
   event.preventDefault()
+  focusIndex.value = index
+  selectedPaths.value = new Set([hit.path])
   emit('select', index)
   context.value = { hit, x: event.clientX, y: event.clientY }
+}
+
+function onDragStart(event: DragEvent, hit: Hit) {
+  if (typeof utools.startDrag !== 'function') return
+  event.preventDefault()
+  utools.startDrag([{ filePath: hit.path }])
+}
+
+function onListKeydown(event: KeyboardEvent) {
+  if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    selectedPaths.value = new Set(props.hits.map((hit) => hit.path))
+    return
+  }
+  if (event.key === 'Escape' && selectedPaths.value.size > 0) {
+    event.preventDefault()
+    selectedPaths.value = new Set()
+    return
+  }
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    event.shiftKey &&
+    event.key.toLowerCase() === 'c' &&
+    selectedPaths.value.size > 1
+  ) {
+    event.preventDefault()
+    emit('copySelected', [...selectedPaths.value])
+  }
 }
 </script>
 
@@ -111,9 +169,13 @@ function showContext(event: MouseEvent, hit: Hit, index: number) {
       <div class="empty-icon">⌕</div>
       <h2>搜索此电脑上的文件和文件夹</h2>
       <p>输入文件名或 Arke 筛选语法，结果来自本机索引</p>
-      <details class="syntax-tips">
+      <details class="syntax-tips" open>
         <summary>搜索语法提示</summary>
         <div class="syntax-grid">
+          <span class="syntax-item warn">
+            <code>D:\Work 关键词</code>
+            <span>手写路径（空格后输入关键词）</span>
+          </span>
           <span><code>报告*</code>前缀匹配</span>
           <span><code>a?b.*</code>单字符通配</span>
           <span><code>'报告</code>精确匹配（无模糊）</span>
@@ -130,14 +192,11 @@ function showContext(event: MouseEvent, hit: Hit, index: number) {
           <span><code>folder:</code>仅文件夹</span>
           <span><code>type:image;video</code>类型组合</span>
           <span><code>docs\report</code>目录名辅助查找</span>
+          <span><code>content:demo</code>正文搜索（目录内）</span>
         </div>
         <p>支持 <code>*</code> 和 <code>?</code> 通配符；多个条件用空格组合。</p>
       </details>
       <p class="muted privacy-note">不会上传文件内容，也不会保存搜索历史</p>
-    </div>
-    <div v-else-if="phase === 'waiting' || phase === 'loading'" class="loading-state" role="status">
-      <span class="spinner"></span>
-      <p>{{ phase === 'waiting' ? '等待输入…' : '正在搜索…' }}</p>
     </div>
     <div v-else-if="phase === 'error'" class="empty-state error-state" role="alert">
       <h2>搜索未完成</h2>
@@ -161,19 +220,30 @@ function showContext(event: MouseEvent, hit: Hit, index: number) {
       </div>
     </div>
     <template v-else>
-      <div ref="list" class="result-list" role="listbox" aria-label="文件列表" tabindex="0">
+      <div
+        ref="list"
+        class="result-list"
+        role="listbox"
+        aria-label="文件列表"
+        tabindex="0"
+        @keydown="onListKeydown"
+      >
         <div
           v-for="row in rows"
           :key="row.hit.path"
           class="result-row"
-          :class="{ selected: row.index === selectedIndex }"
+          :class="{
+            selected: row.index === selectedIndex,
+            'multi-selected': selectedPaths.has(row.hit.path) && row.index !== selectedIndex,
+          }"
           tabindex="-1"
           role="option"
-          :aria-selected="row.index === selectedIndex"
+          :aria-selected="selectedPaths.has(row.hit.path) || row.index === selectedIndex"
           :title="row.hit.path"
-          @click="emit('select', row.index)"
+          @click="onRowClick($event, row.hit, row.index)"
           @dblclick="emit('open', row.hit)"
           @contextmenu="showContext($event, row.hit, row.index)"
+          @dragstart="onDragStart($event, row.hit)"
           @keydown.space.prevent="emit('select', row.index)"
         >
           <span class="result-icon">

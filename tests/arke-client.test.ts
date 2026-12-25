@@ -48,6 +48,22 @@ function respond(child: FakeChild, value: unknown, code = 0): void {
 }
 
 describe('ArkeClient', () => {
+  it('still settles and keeps serving after a malformed response crashes parsing', async () => {
+    const client = new ArkeClient({ spawn: spawnArke })
+    const malformed = client.search(1, 'D:\\Apps\\arke.exe', request)
+    await flush()
+    respond(children[0]!, { v: 1, hits: 'not-an-array', more: false })
+    expect(await malformed).toEqual({ status: 'error', code: 'protocol' })
+
+    const next = client.search(2, 'D:\\Apps\\arke.exe', request)
+    await flush()
+    respond(children[1]!, { v: 1, hits: [], more: false, total: 0 })
+    await expect(next).resolves.toEqual({
+      status: 'ok',
+      data: { hits: [], more: false, total: 0, legacyStats: false },
+    })
+  })
+
   it('uses fixed arguments, closes stdin, and accepts chunked UTF-8 output', async () => {
     const client = new ArkeClient({ spawn: spawnArke })
     const resultPromise = client.search(1, 'D:\\Apps\\arke.exe', request)
@@ -165,17 +181,15 @@ describe('ArkeClient', () => {
     })
   })
 
-  it('cancels only the matching request and serializes cleanup', async () => {
+  it('runs requests in parallel and cancels only the matching request', async () => {
     const client = new ArkeClient({ spawn: spawnArke })
     const first = client.search(1, 'arke.exe', request)
     const second = client.search(2, 'arke.exe', request)
     await flush()
-    expect(spawnArke).toHaveBeenCalledTimes(1)
+    expect(spawnArke).toHaveBeenCalledTimes(2)
 
     client.cancel(1)
     await expect(first).resolves.toEqual({ status: 'cancelled' })
-    await flush()
-    expect(spawnArke).toHaveBeenCalledTimes(2)
     client.cancel(1)
     expect(children[1]!.killed).toBe(false)
     respond(children[1]!, { v: 1, hits: [], more: false, total: null })

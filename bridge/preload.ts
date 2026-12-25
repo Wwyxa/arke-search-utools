@@ -68,10 +68,9 @@ async function runSearch(
   mode: SearchMode = 'search',
 ): Promise<ServiceResult<SearchData>> {
   const generation = ++searchGeneration
-  const queryError = validateQuery(query)
-  if (queryError) return { status: 'error', code: queryError }
-
   const scope = options.scope ?? 'computer'
+  const queryError = validateQuery(query, scope === 'folder' && Boolean(options.path))
+  if (queryError) return { status: 'error', code: queryError }
   if (scope === 'folder') {
     const folder = options.path
     if (!folder || !isAbsoluteFolderPath(folder)) return { status: 'error', code: 'invalid_query' }

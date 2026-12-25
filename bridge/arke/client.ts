@@ -45,7 +45,6 @@ export class ArkeClient {
   private readonly timeoutMs: number
   private readonly outputLimit: number
   private readonly pending = new Map<string, PendingRequest>()
-  private tail: Promise<void> = Promise.resolve()
 
   constructor(options: ArkeClientOptions = {}) {
     this.spawnArke = options.spawn ?? defaultSpawn
@@ -120,14 +119,13 @@ export class ArkeClient {
       child: null,
     }
     this.pending.set(key, entry)
-    const result = this.tail.then(() => this.execute(entry, arkePath, request, parse))
-    this.tail = result.then(
-      () => undefined,
-      () => undefined,
-    )
-    return result.finally(() => {
-      this.pending.delete(key)
-    })
+    // 每个请求使用独立子进程，不串行排队：快速输入时旧请求被取消并立即释放，
+    // 避免被杀进程迟迟不退出导致整条队列卡住。
+    return this.execute(entry, arkePath, request, parse)
+      .catch((): ServiceResult<T> => ({ status: 'error', code: 'process' }))
+      .finally(() => {
+        this.pending.delete(key)
+      })
   }
 
   private cancelKey(key: string): void {
@@ -162,6 +160,14 @@ export class ArkeClient {
         settled = true
         if (timer) clearTimeout(timer)
         resolve(result)
+      }
+
+      const parseResponse = (data: unknown): ServiceResult<T> => {
+        try {
+          return parse(data)
+        } catch {
+          return { status: 'error', code: 'protocol' }
+        }
       }
 
       const failProcess = () => {
@@ -214,24 +220,31 @@ export class ArkeClient {
       child.stdin.on('error', failProcess)
       child.once('error', failProcess)
       child.once('close', (code, _signal) => {
-        if (!settled) {
-          if (entry.cancelled) {
-            finish({ status: 'cancelled' })
-          } else if (code === 0) {
-            const decoded = decodeJson(Buffer.concat(chunks, bytes))
-            const parsed = decoded.status === 'ok' ? parse(decoded.data) : decoded
-            finish(
-              parsed.status === 'ok' ? parsed : ({ status: 'error', code: 'protocol' } as const),
-            )
-          } else if (code === 1) {
-            const decoded = decodeJson(Buffer.concat(chunks, bytes))
-            const parsed = decoded.status === 'ok' ? parse(decoded.data) : decoded
-            finish(parsed.status === 'ok' ? { status: 'error', code: 'protocol' } : parsed)
-          } else {
-            finish({ status: 'error', code: 'process' })
+        try {
+          if (!settled) {
+            if (entry.cancelled) {
+              finish({ status: 'cancelled' })
+            } else if (code === 0) {
+              const decoded = decodeJson(Buffer.concat(chunks, bytes))
+              const parsed = decoded.status === 'ok' ? parseResponse(decoded.data) : decoded
+              finish(
+                parsed.status === 'ok' ? parsed : ({ status: 'error', code: 'protocol' } as const),
+              )
+            } else if (code === 1) {
+              const decoded = decodeJson(Buffer.concat(chunks, bytes))
+              const parsed = decoded.status === 'ok' ? parseResponse(decoded.data) : decoded
+              finish(
+                parsed.status === 'ok' ? ({ status: 'error', code: 'protocol' } as const) : parsed,
+              )
+            } else {
+              finish({ status: 'error', code: 'process' })
+            }
           }
+        } catch {
+          finish({ status: 'error', code: 'protocol' })
+        } finally {
+          finishCleanup()
         }
-        finishCleanup()
       })
 
       try {

@@ -2,11 +2,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Hit } from '../../shared/contracts'
 
-export type ContextAction = 'open' | 'reveal' | 'copyPath' | 'copyFile' | 'copyName' | 'copyParent'
+export type ContextAction =
+  'open' | 'reveal' | 'copyPath' | 'copyFile' | 'copyName' | 'copyParent' | 'searchBelow'
 
 const props = defineProps<{ hit: Hit; x: number; y: number }>()
 const emit = defineEmits<{ action: [action: ContextAction]; close: [] }>()
 const revealLabel = computed(() => (props.hit.isDir ? '打开文件夹' : '打开所在文件夹'))
+const searchBelowVisible = computed(() => props.hit.isDir)
 const menu = ref<HTMLElement | null>(null)
 const left = ref(props.x)
 const top = ref(props.y)
@@ -28,6 +30,7 @@ const items: Array<{ action: ContextAction; label: string; shortcut?: string; ic
   { action: 'copyFile', label: '复制文件', shortcut: 'Ctrl+C', icon: 'M7 7h10v13H7zM4 3h10v4H4z' },
   { action: 'copyName', label: '复制文件名', icon: 'M5 4h14v16H5zm4 4h6m-6 4h6m-6 4h4' },
   { action: 'copyParent', label: '复制上级目录', icon: 'M3 7h7l2 2h9v10H3zm9 10v-6m-3 3 3-3 3 3' },
+  { action: 'searchBelow', label: '在此文件夹内搜索', icon: 'M4 6h16M4 12h16M4 18h10' },
 ]
 
 function fileName(path: string) {
@@ -93,6 +96,7 @@ onBeforeUnmount(() => {
     <div class="context-separator"></div>
     <button
       v-for="item in items"
+      v-show="item.action !== 'searchBelow' || searchBelowVisible"
       :key="item.action"
       class="context-item"
       type="button"

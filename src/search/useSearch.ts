@@ -43,7 +43,8 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     const path = selected.value?.path
     return path ? previewHits.value.findIndex((hit) => hit.path === path) : -1
   })
-  const busy = computed(() => phase.value === 'waiting' || phase.value === 'loading')
+  const inFlight = ref(false)
+  const busy = computed(() => inFlight.value || phase.value === 'waiting')
   const hasMore = computed(
     () => resultMore.value && currentLimit < SEARCH_MAX_LIMIT && hits.value.length > 0,
   )
@@ -56,8 +57,8 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     const requestToCancel = activeRequest ?? searchId.value
     if (requestToCancel !== null) services.cancelSearch(requestToCancel)
     activeRequest = null
+    inFlight.value = false
     searchId.value = null
-    previewHits.value = []
     loadingMore.value = false
     loadMoreError.value = null
     resultMore.value = false
@@ -90,7 +91,6 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   }
 
   const resetSelection = () => {
-    hits.value = []
     previewHits.value = []
     selectedIndex.value = 0
     elapsed.value = null
@@ -106,7 +106,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     requestedLimit = SEARCH_PAGE_SIZE,
     loadMoreRequest = false,
   ) => {
-    const queryError = validateQuery(text)
+    const queryError = validateQuery(text, scope.value === 'folder' && Boolean(path.value))
     if (queryError) {
       error.value = queryError
       phase.value = 'error'
@@ -115,14 +115,17 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     const currentSession = session
     const id = ++requestId
     activeRequest = id
+    inFlight.value = true
     loadMoreError.value = null
     if (loadMoreRequest) {
       loadingMore.value = true
     } else {
-      phase.value = 'loading'
       error.value = null
       resultMore.value = false
       resultTotal.value = null
+      // 搜索很快：有旧结果时保持原列表不动，结果到了再整体替换，
+      // 不显示“正在搜索/更新中”中间态；首次查询才显示加载状态。
+      if (hits.value.length === 0) phase.value = 'loading'
     }
     const started = performance.now()
     const searchOptions: SearchRequestOptions = { scope: scope.value, limit: requestedLimit }
@@ -133,7 +136,9 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
       .catch((): ServiceResult<SearchData> => ({ status: 'error', code: 'process' }))
     if (currentRevision !== revision || currentSession !== session) return
     activeRequest = null
+    inFlight.value = false
     loadingMore.value = false
+    if (result.status === 'cancelled') return
     if (result.status === 'ok') {
       const data = result.data
       previewHits.value = data.hits
@@ -154,8 +159,12 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
         hits.value = [...hits.value, ...additions]
         selectedIndex.value = Math.min(selectedIndex.value, Math.max(0, hits.value.length - 1))
       } else {
+        const previousPath = selected.value?.path
         hits.value = data.hits
-        selectedIndex.value = 0
+        const nextIndex = previousPath
+          ? data.hits.findIndex((hit) => hit.path === previousPath)
+          : -1
+        selectedIndex.value = nextIndex >= 0 ? nextIndex : 0
         searchId.value = id
         elapsed.value = Math.round(performance.now() - started)
         firstElapsed.value ??= elapsed.value
@@ -166,6 +175,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
       if (loadMoreRequest) {
         loadMoreError.value = result.code
       } else {
+        hits.value = []
         resetSelection()
         searchId.value = null
         error.value = result.code
@@ -194,21 +204,27 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     resetSelection()
     const trimmed = text.trim()
     if (!trimmed) {
+      hits.value = []
+      previewHits.value = []
       phase.value = 'idle'
       return
     }
     if (scope.value === 'folder' && !path.value) {
+      // 目录范围尚未解析完成（如窗口目录还在确定）时不校验正文，
+      // 避免把 content: 误报为不支持；范围就绪后再次输入即放行
+      hits.value = []
+      previewHits.value = []
       phase.value = 'idle'
       return
     }
-    if (validateQuery(trimmed)) {
+    if (validateQuery(trimmed, scope.value === 'folder' && Boolean(path.value))) {
       void run(trimmed, revision)
       return
     }
-    phase.value = 'waiting'
     if (immediate) {
       void run(trimmed, revision)
     } else {
+      phase.value = 'waiting'
       timer = setTimeout(() => void run(trimmed, revision), 150)
     }
   }

@@ -21,8 +21,13 @@ import {
   snapSidebarWidth,
 } from '../results/layout'
 import type { Hit } from '../../shared/contracts'
-import type { MatchWindow } from '../host'
-import { SEARCH_MAX_LIMIT } from '../../shared/query'
+import type { MatchFile, MatchWindow } from '../host'
+import {
+  SEARCH_MAX_LIMIT,
+  normalizeFolderPath,
+  parseHandwrittenScope,
+  queryWithoutFolderPrefix,
+} from '../../shared/query'
 
 const savedTheme = localStorage.getItem('theme')
 const theme = ref<Theme>(
@@ -40,9 +45,12 @@ const feedback = ref('')
 const search = useSearch(window.services, searchReady)
 const resultList = ref<InstanceType<typeof ResultList> | null>(null)
 const windowSearch = ref(false)
-const windowResolving = ref(false)
+const folderResolving = ref(false)
+const folderScope = ref<{ path: string; displayName: string } | null>(null)
 const windowDirectory = ref<{ path: string; displayName: string } | null>(null)
-const windowError = ref('')
+const folderError = ref('')
+let previousFolderScope: { path: string; displayName: string } | null = null
+let handwrittenScopeActive = false
 const preview = usePreview(
   window.services,
   previewOpen,
@@ -64,19 +72,24 @@ let session = 0
 let lastSyncedQuery = ''
 let windowLastPayload: MatchWindow | null = null
 const windowPlaceholder = computed(() =>
-  windowResolving.value
+  folderResolving.value
     ? '正在确定窗口目录…'
-    : windowDirectory.value
-      ? `"${windowDirectory.value.displayName}" 内搜索`
-      : '正在确定窗口目录…',
+    : folderScope.value
+      ? `"${folderScope.value.displayName}" 内搜索`
+      : windowSearch.value
+        ? '正在确定窗口目录…'
+        : '搜索文件和文件夹',
 )
 
 function resetWindowScope() {
   windowSearch.value = false
-  windowResolving.value = false
+  folderResolving.value = false
   windowDirectory.value = null
+  folderScope.value = null
+  previousFolderScope = null
+  handwrittenScopeActive = false
   windowLastPayload = null
-  windowError.value = ''
+  folderError.value = ''
   search.setScope('computer', null, null)
 }
 
@@ -87,30 +100,35 @@ function displayNameFor(path: string): string {
   return segments.at(-1) ?? path
 }
 
+function applyFolderScope(path: string, displayName: string) {
+  folderScope.value = { path, displayName }
+  search.setScope('folder', path, null)
+}
+
 async function resolveWindowDirectory(source: MatchWindow) {
-  windowResolving.value = true
-  windowError.value = ''
+  folderResolving.value = true
+  folderError.value = ''
   const result = await window.services.resolveWindowDirectory(source)
   if (result.status === 'error') {
-    windowResolving.value = false
-    windowError.value = connection.errorMessages[result.code] ?? '无法确定来源窗口的文件夹。'
+    folderResolving.value = false
+    folderError.value = connection.errorMessages[result.code] ?? '无法确定来源窗口的文件夹。'
     return
   }
   const data = result.data
   if (data.status === 'needs_selection') {
-    windowResolving.value = false
-    windowError.value = '无法确定当前窗口的文件夹，请选择文件夹或重试。'
+    folderResolving.value = false
+    folderError.value = '无法确定当前窗口的文件夹，请选择文件夹或重试。'
     return
   }
   if (data.status === 'error') {
-    windowResolving.value = false
-    windowError.value = connection.errorMessages[data.code] ?? '无法确定来源窗口的文件夹。'
+    folderResolving.value = false
+    folderError.value = connection.errorMessages[data.code] ?? '无法确定来源窗口的文件夹。'
     return
   }
   windowDirectory.value = { path: data.path, displayName: data.displayName }
-  windowResolving.value = false
+  applyFolderScope(data.path, data.displayName)
+  folderResolving.value = false
   searchReady.value = true
-  search.setScope('folder', data.path, null)
   await nextTick()
   if (windowSearch.value) attachInput(windowPlaceholder.value)
   if (search.query.value.trim()) search.setQuery(search.query.value, true)
@@ -120,32 +138,36 @@ async function resolveWindowDirectory(source: MatchWindow) {
 async function chooseWindowFolder() {
   const result = await window.services.chooseFolder()
   if (result.status === 'error') {
-    windowError.value = connection.errorMessages[result.code] ?? '选择文件夹失败。'
+    folderError.value = connection.errorMessages[result.code] ?? '选择文件夹失败。'
     return
   }
   if (result.status !== 'ok') return
   windowDirectory.value = { path: result.data, displayName: displayNameFor(result.data) }
+  applyFolderScope(result.data, displayNameFor(result.data))
   searchReady.value = true
-  search.setScope('folder', result.data, null)
   attachInput(windowPlaceholder.value)
   if (search.query.value.trim()) search.setQuery(search.query.value, true)
   else search.setQuery('*', true)
 }
 
 const selectedHit = computed(() => search.selected.value)
-const resultSummary = computed(() => {
+const resultSummaryText = computed(() => {
+  const count = search.hits.value.length
+  return `已显示 ${count} 条`
+})
+const resultSummaryTitle = computed(() => {
   const count = search.hits.value.length
   const total = search.total.value
   if (search.loadingMore.value) return '正在加载更多…'
-  if (search.loadMoreError.value) return `已显示 ${count} 条`
+  if (search.loadMoreError.value) return '加载更多失败，点击重试'
   if (search.hasMore.value) {
     return total === null
-      ? `已显示 ${count} 条 · 总数未知`
-      : `已显示 ${count} / ${total.toLocaleString()} 条`
+      ? '总数未知，滚动加载更多'
+      : `共 ${total.toLocaleString()} 条，滚动加载更多`
   }
-  if (total !== null) return `已显示 ${count} / ${total.toLocaleString()} 条`
-  if (count === SEARCH_MAX_LIMIT) return `已显示 ${count} 条，已达接口上限`
-  return `${count} 条结果`
+  if (total !== null) return `共 ${total.toLocaleString()} 条`
+  if (count === SEARCH_MAX_LIMIT) return '已达接口上限'
+  return ''
 })
 function applyTheme() {
   const dark = resolveTheme(
@@ -163,19 +185,60 @@ const onSystemThemeChange = () => {
 }
 themeQuery.addEventListener('change', onSystemThemeChange)
 
+function onSubInputChange(text: string) {
+  if (text === lastSyncedQuery) return
+  const parsed = parseHandwrittenScope(text)
+  if (parsed) {
+    previousFolderScope = folderScope.value
+    applyFolderScope(parsed.path, displayNameFor(parsed.path))
+    handwrittenScopeActive = true
+    // 路径保留在输入框中，仅把路径后的文本作为查询
+    search.setQuery(parsed.query || '*', true)
+    lastSyncedQuery = text
+    return
+  }
+  if (handwrittenScopeActive) {
+    // 手写路径被删除或编辑成普通关键词：回到窗口范围；
+    // 非窗口会话保留已确定的手写目录，避免继续输入 content: 时范围被清掉
+    handwrittenScopeActive = false
+    if (windowDirectory.value) {
+      folderScope.value = windowDirectory.value
+      search.setScope('folder', windowDirectory.value.path, null)
+    } else if (folderScope.value) {
+      // 保持原目录范围
+    } else {
+      folderScope.value = null
+      search.setScope('computer', null, null)
+    }
+    lastSyncedQuery = text
+    search.setQuery(queryWithoutFolderPrefix(text, currentFolderPath()), true)
+    return
+  }
+  // 只有窗口入口才有“回到窗口范围”的概念；否则（文件夹右键、选中文件夹入口）
+  // 一旦确定目录范围，继续输入关键词必须保持该目录，不能退化为全盘
+  if (windowDirectory.value && folderScope.value?.path !== windowDirectory.value.path) {
+    folderScope.value = windowDirectory.value
+    search.setScope('folder', windowDirectory.value.path, null)
+  }
+  lastSyncedQuery = text
+  search.setQuery(queryWithoutFolderPrefix(text, currentFolderPath()), true)
+}
+
+function currentFolderPath(): string | null {
+  return folderScope.value?.path ?? windowDirectory.value?.path ?? null
+}
+
 function attachInput(placeholder: string) {
-  const current = session
   lastSyncedQuery = search.query.value
-  const accepted = utools.setSubInput(
-    ({ text }) => {
-      if (current !== session || text === lastSyncedQuery) return
-      lastSyncedQuery = text
-      search.setQuery(text)
-    },
-    placeholder,
-    true,
-  )
+  const accepted = utools.setSubInput(({ text }) => onSubInputChange(text), placeholder, true)
   if (!accepted) hostError.value = '无法启用搜索输入框，请退出后重新进入。'
+}
+
+/** 范围变化后刷新占位文本；输入框文本保持不变。 */
+function refreshScopePlaceholder() {
+  if (!folderScope.value) return
+  lastSyncedQuery = search.query.value
+  utools.setSubInput(({ text }) => onSubInputChange(text), windowPlaceholder.value, true)
 }
 
 async function activateSearch() {
@@ -224,7 +287,7 @@ function closeSettings() {
   if (windowSearch.value) {
     searchReady.value = connection.configured.value
     if (!searchReady.value || !windowLastPayload) return
-    if (windowDirectory.value) {
+    if (folderScope.value) {
       attachInput(windowPlaceholder.value)
       if (search.query.value.trim()) search.setQuery(search.query.value, true)
       else search.setQuery('*', true)
@@ -253,7 +316,7 @@ function updateQuery(next: string, immediate = false) {
   hostError.value = ''
   const previous = lastSyncedQuery
   lastSyncedQuery = next
-  if (!settingsOpen.value && !utools.setSubInputValue(next)) {
+  if (next && !settingsOpen.value && !utools.setSubInputValue(next)) {
     lastSyncedQuery = previous
     hostError.value = '搜索输入框更新失败，请重试。'
     return
@@ -303,6 +366,12 @@ function copyPath(target = selectedHit.value) {
   if (!target) return
   feedback.value = utools.copyText(target.path) ? '已复制路径' : '复制路径失败'
 }
+function copySelectedPaths(paths: string[]) {
+  if (!paths.length) return
+  feedback.value = utools.copyText(paths.join('\n'))
+    ? `已复制 ${paths.length} 条路径`
+    : '复制路径失败'
+}
 function copyFile(target = selectedHit.value) {
   if (!target) return
   feedback.value = utools.copyFile(target.path) ? '已复制文件' : '复制文件失败'
@@ -327,6 +396,26 @@ async function reveal(target = selectedHit.value) {
       ? '已打开文件夹'
       : '已打开文件所在文件夹'
 }
+function searchBelowFolder(hit: Hit) {
+  const folder = hit.isDir ? hit.path : parentPath(hit.path)
+  previousFolderScope = folderScope.value
+  applyFolderScope(folder, displayNameFor(folder))
+  search.setQuery('*', true)
+  void nextTick(refreshScopePlaceholder)
+  feedback.value = `已切换到「${displayNameFor(folder)}」内搜索`
+}
+
+function goBackToPreviousScope() {
+  if (!previousFolderScope) return
+  const previous = previousFolderScope
+  previousFolderScope = null
+  folderScope.value = previous
+  search.setScope('folder', previous.path, null)
+  updateQuery('', true)
+  void nextTick(refreshScopePlaceholder)
+  feedback.value = `已返回「${previous.displayName}」内搜索`
+}
+
 function runContextAction(action: string, hit: Hit) {
   if (action === 'open') void openHit(hit)
   else if (action === 'reveal') void reveal(hit)
@@ -334,6 +423,7 @@ function runContextAction(action: string, hit: Hit) {
   else if (action === 'copyFile') copyFile(hit)
   else if (action === 'copyName') copyName(hit)
   else if (action === 'copyParent') copyParent(hit)
+  else if (action === 'searchBelow') searchBelowFolder(hit)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -352,6 +442,22 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     search.move(-1)
     void resultList.value?.revealSelected()
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    search.select(0)
+    void resultList.value?.revealSelected()
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    search.select(Math.max(0, search.hits.value.length - 1))
+    void resultList.value?.revealSelected()
+  } else if (event.key === 'PageDown') {
+    event.preventDefault()
+    search.select(Math.min(search.hits.value.length - 1, search.selectedIndex.value + 10))
+    void resultList.value?.revealSelected()
+  } else if (event.key === 'PageUp') {
+    event.preventDefault()
+    search.select(Math.max(0, search.selectedIndex.value - 10))
+    void resultList.value?.revealSelected()
   } else if (
     event.key === 'Enter' &&
     selectedHit.value &&
@@ -367,6 +473,12 @@ function onKeydown(event: KeyboardEvent) {
   } else if (event.ctrlKey && event.key.toLowerCase() === 'c') {
     event.preventDefault()
     copyFile()
+  } else if (event.altKey && event.key === 'ArrowLeft') {
+    event.preventDefault()
+    goBackToPreviousScope()
+  } else if (event.key === 'F5') {
+    event.preventDefault()
+    search.retry()
   }
 }
 
@@ -452,17 +564,19 @@ onMounted(() => {
     const isWindow = action.type === 'window' && action.code === 'arke-window-search'
     if (isWindow) {
       windowSearch.value = true
-      windowResolving.value = true
+      folderResolving.value = true
       windowDirectory.value = null
-      windowError.value = ''
+      folderError.value = ''
       windowLastPayload = action.payload as MatchWindow
+      folderScope.value = null
+      handwrittenScopeActive = false
       search.setScope('folder', null, null)
       search.setQuery('')
       attachInput(windowPlaceholder.value)
       void connection.enter().then(async () => {
         if (enteredSession !== session) return
         if (!connection.configured.value) {
-          windowResolving.value = false
+          folderResolving.value = false
           settingsOpen.value = true
           return
         }
@@ -470,8 +584,43 @@ onMounted(() => {
       })
       return
     }
+    const isFolderFiles = action.type === 'files' && action.code === 'arke-folder-search'
+    if (isFolderFiles) {
+      const files = action.payload as MatchFile[]
+      const target = files.find((file) => file.isDirectory)?.path ?? files[0]?.path
+      if (!target) {
+        featureMode.value = 'search'
+        void connection.enter().then(async () => {
+          if (enteredSession !== session) return
+          if (connection.configured.value) {
+            await nextTick()
+            if (enteredSession === session) activateSearch()
+          } else settingsOpen.value = true
+        })
+        return
+      }
+      windowSearch.value = false
+      folderResolving.value = false
+      windowDirectory.value = null
+      handwrittenScopeActive = false
+      applyFolderScope(normalizeFolderPath(target), displayNameFor(normalizeFolderPath(target)))
+      searchReady.value = connection.configured.value
+      attachInput(windowPlaceholder.value)
+      void connection.enter().then(async () => {
+        if (enteredSession !== session) return
+        if (!connection.configured.value) {
+          searchReady.value = false
+          settingsOpen.value = true
+          return
+        }
+        searchReady.value = true
+        if (search.query.value.trim()) search.setQuery(search.query.value, true)
+        else search.setQuery('*', true)
+      })
+      return
+    }
     windowSearch.value = false
-    windowResolving.value = false
+    folderResolving.value = false
     windowDirectory.value = null
     void connection.enter().then(async () => {
       if (enteredSession !== session) return
@@ -560,6 +709,7 @@ onBeforeUnmount(() => {
         @load-more="search.loadMore"
         @settings="openSettings"
         @context-action="runContextAction"
+        @copy-selected="copySelectedPaths"
       >
         <template #preview>
           <PreviewPanel
@@ -578,11 +728,11 @@ onBeforeUnmount(() => {
 
     <footer class="statusbar">
       <div class="status-left">
-        <button v-if="windowError" class="window-action" type="button" @click="chooseWindowFolder">
+        <button v-if="folderError" class="window-action" type="button" @click="chooseWindowFolder">
           选择文件夹
         </button>
         <button
-          v-if="windowError"
+          v-if="folderError"
           class="window-action secondary"
           type="button"
           @click="resolveWindowDirectory(windowLastPayload as MatchWindow)"
@@ -600,10 +750,10 @@ onBeforeUnmount(() => {
             <path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6M9 15v6" />
           </svg>
         </button>
-        <span class="result-summary" :title="resultSummary">{{ resultSummary }}</span>
-        <span v-if="windowError" class="window-error" role="status">{{ windowError }}</span>
-        <span v-else-if="windowSearch && windowDirectory" class="window-scope">
-          {{ windowDirectory.displayName }} 内搜索
+        <span class="result-summary" :title="resultSummaryTitle">{{ resultSummaryText }}</span>
+        <span v-if="folderError" class="window-error" role="status">{{ folderError }}</span>
+        <span v-else-if="folderScope" class="window-scope">
+          {{ folderScope.displayName }} 内搜索
         </span>
       </div>
       <div class="footer-right">
@@ -615,10 +765,7 @@ onBeforeUnmount(() => {
             search.elapsed.value !== null &&
             (search.phase.value === 'ready' || search.phase.value === 'empty')
           "
-          >{{
-            search.queryCount.value > 1 ? `首次 ${search.firstElapsed.value} ms · 本次` : '用时'
-          }}
-          {{ search.elapsed.value }} ms</span
+          >用时 {{ search.elapsed.value }} ms</span
         >
         <button
           class="preview-toggle"

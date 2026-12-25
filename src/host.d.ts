@@ -19,7 +19,7 @@ interface PluginEnterAction {
   from: 'main' | 'panel' | 'hotkey' | 'redirect'
 }
 
-interface MatchFile {
+export interface MatchFile {
   isFile: boolean
   isDirectory: boolean
   name: string
@@ -47,6 +47,7 @@ declare global {
     shellOpenPath(fullPath: string): Promise<string>
     copyText(text: string): boolean
     copyFile(filePath: string): boolean
+    startDrag(data: Array<{ filePath: string }>): void
   }
 }
 
