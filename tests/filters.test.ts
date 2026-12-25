@@ -37,4 +37,21 @@ describe('query filters', () => {
       error: '存在多个 ext: 条件，请在输入框中手动修改',
     })
   })
+
+  it('recognizes datemodified and leaves wildcard and multi-dot extensions alone', () => {
+    expect(parseFilters('报告 datemodified:today ext:pdf').map((filter) => filter.key)).toEqual([
+      'dm',
+      'ext',
+    ])
+    expect(parseFilters('*.tar.gz').map((filter) => filter.key)).toEqual([])
+    expect(parseFilters('*.p?g').map((filter) => filter.key)).toEqual([])
+    expect(parseFilters('*.pdf').map((filter) => [filter.key, filter.value])).toEqual([
+      ['ext', 'pdf'],
+    ])
+  })
+
+  it('does not strip category conditions with unknown values', () => {
+    expect(clearCategory('报告 file:demo type:unknown').query).toBe('报告 file:demo type:unknown')
+    expect(clearCategory('报告 file: type:image').query).toBe('报告')
+  })
 })

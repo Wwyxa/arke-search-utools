@@ -18,9 +18,12 @@ function mockServices(): ArkeServices {
     checkConnection: vi.fn<ArkeServices['checkConnection']>(),
     search: vi.fn<ArkeServices['search']>(),
     cancelSearch: vi.fn<ArkeServices['cancelSearch']>(),
+    cancelCheck: vi.fn<ArkeServices['cancelCheck']>(),
     getOpenedFolders: vi.fn<ArkeServices['getOpenedFolders']>(),
     cancelOpenedFolders: vi.fn<ArkeServices['cancelOpenedFolders']>(),
     switchDialogDirectory: vi.fn<ArkeServices['switchDialogDirectory']>(),
+    resolveWindowDirectory: vi.fn(),
+    chooseFolder: vi.fn(),
     preview: vi.fn<ArkeServices['preview']>(),
     cancelPreview: vi.fn<ArkeServices['cancelPreview']>(),
   }
@@ -76,7 +79,7 @@ describe('useConnection', () => {
     pending.resolve({ status: 'ok', data: null })
     await check
 
-    expect(services.cancelSearch).toHaveBeenCalledWith(1)
+    expect(services.cancelCheck).toHaveBeenCalledWith(1)
     expect(connection.connectionState.value).toBe('idle')
   })
 

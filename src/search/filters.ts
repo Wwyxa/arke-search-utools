@@ -1,4 +1,4 @@
-export type FilterKey = 'file' | 'folder' | 'type' | 'ext' | 'size' | 'dm'
+export type FilterKey = 'file' | 'folder' | 'type' | 'ext' | 'size' | 'dm' | 'datemodified'
 
 export interface QueryToken {
   text: string
@@ -42,13 +42,42 @@ export function tokenizeQuery(query: string): QueryToken[] {
   return tokens
 }
 
+const KNOWN_TYPE_VALUES = new Set([
+  '',
+  'document',
+  'image',
+  'video',
+  'audio',
+  'archive',
+  'text',
+  'code',
+  'executable',
+  'ebook',
+  'cad',
+  'disk',
+  'system',
+  'other',
+])
+
+function isValidCategoryValue(key: FilterKey, value: string): boolean {
+  if (key === 'file') return value === ''
+  if (key === 'folder') return value === ''
+  if (key === 'type') return KNOWN_TYPE_VALUES.has(value.toLowerCase())
+  return true
+}
+
 export function parseFilters(query: string): FilterToken[] {
   const filters: FilterToken[] = []
   for (const token of tokenizeQuery(query)) {
-    const match = /^(file|folder|type|ext|size|dm):(.*)$/i.exec(token.text)
+    const match = /^(file|folder|type|ext|size|dm|datemodified):(.*)$/i.exec(token.text)
     if (match?.[1] && match[2] !== undefined) {
-      filters.push({ ...token, key: match[1].toLowerCase() as FilterKey, value: match[2] })
-    } else if (/^\*\.[^\s*]+$/i.test(token.text)) {
+      const rawKey = match[1].toLowerCase()
+      const key: FilterKey = rawKey === 'datemodified' ? 'dm' : (rawKey as FilterKey)
+      filters.push({ ...token, key, value: match[2] })
+    } else if (
+      /^\*\.([a-z0-9][a-z0-9+#-]*)$/i.test(token.text) &&
+      !/[.?*]/.test(token.text.slice(2))
+    ) {
       filters.push({ ...token, key: 'ext', value: token.text.slice(2) })
     }
   }
@@ -62,9 +91,22 @@ function replaceRange(query: string, start: number, end: number, value: string):
 export function clearCategory(query: string): FilterEdit {
   let next = query
   for (const key of ['file', 'folder', 'type'] as FilterKey[]) {
-    const edit = editFilter(next, key, null)
-    if (edit.error) return edit
-    next = edit.query
+    const matches = parseFilters(next).filter(
+      (token) => token.key === key && isValidCategoryValue(key, token.value),
+    )
+    if (matches.length > 1) {
+      return { query, error: `存在多个 ${key}: 条件，请在输入框中手动修改` }
+    }
+    if (matches.length === 1) {
+      const token = matches[0]!
+      let start = token.start
+      let end = token.end
+      while (next[end] !== undefined && /\s/.test(next[end]!)) end += 1
+      if (end === next.length) {
+        while (start > 0 && /\s/.test(next[start - 1]!)) start -= 1
+      }
+      next = replaceRange(next, start, end, '')
+    }
   }
   return { query: next, error: null }
 }

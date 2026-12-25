@@ -2,8 +2,18 @@ import { spawn } from 'node:child_process'
 import type { SpawnOptions } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import type { SearchRequest, StateRequest } from '../../shared/query'
-import type { OpenedFoldersData, SearchData, ServiceResult } from '../../shared/contracts'
-import { decodeJson, parseSearchResponse, parseStateResponse } from './protocol'
+import type {
+  OpenedFoldersData,
+  SearchData,
+  ServiceResult,
+  WindowSnapshot,
+} from '../../shared/contracts'
+import {
+  decodeJson,
+  parseSearchResponse,
+  parseStateResponse,
+  parseStateWindowsResponse,
+} from './protocol'
 
 export interface ArkeChild {
   stdin: Writable
@@ -51,6 +61,14 @@ export class ArkeClient {
     return this.request(requestId, arkePath, request, 'search', parseSearchResponse)
   }
 
+  checkSearch(
+    requestId: number,
+    arkePath: string,
+    request: SearchRequest,
+  ): Promise<ServiceResult<SearchData>> {
+    return this.request(requestId, arkePath, request, 'check', parseSearchResponse)
+  }
+
   state(
     requestId: number,
     arkePath: string,
@@ -59,8 +77,20 @@ export class ArkeClient {
     return this.request(requestId, arkePath, request, 'state', parseStateResponse)
   }
 
+  windows(
+    requestId: number,
+    arkePath: string,
+    request: StateRequest,
+  ): Promise<ServiceResult<{ windows: WindowSnapshot[] }>> {
+    return this.request(requestId, arkePath, request, 'state', parseStateWindowsResponse)
+  }
+
   cancel(requestId: number): void {
     this.cancelKey(`search:${requestId}`)
+  }
+
+  cancelCheck(requestId: number): void {
+    this.cancelKey(`check:${requestId}`)
   }
 
   cancelState(requestId: number): void {
@@ -78,13 +108,13 @@ export class ArkeClient {
     requestId: number,
     arkePath: string,
     request: SearchRequest | StateRequest,
-    command: 'search' | 'state',
+    namespace: string,
     parse: ResponseParser<T>,
   ): Promise<ServiceResult<T>> {
     if (!Number.isSafeInteger(requestId) || requestId <= 0) {
       return Promise.resolve({ status: 'error', code: 'invalid_query' })
     }
-    const key = `${command}:${requestId}`
+    const key = `${namespace}:${requestId}`
     const entry: PendingRequest = {
       cancelled: false,
       child: null,

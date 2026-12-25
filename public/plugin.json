@@ -14,6 +14,27 @@
       "description": "将文件对话框切换到 Arke 已打开的文件夹",
       "platform": "win32",
       "cmds": ["Arke 切换目录", "切换 Arke 目录"]
+    },
+    {
+      "code": "arke-window-search",
+      "description": "在来源窗口的文件夹及子目录中搜索",
+      "platform": "win32",
+      "cmds": [
+        {
+          "type": "window",
+          "label": "窗口目录内搜索",
+          "match": {
+            "app": [
+              "explorer.exe",
+              "SearchApp.exe",
+              "SearchHost.exe",
+              "FESearchHost.exe",
+              "prevhost.exe",
+              "arke.exe"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

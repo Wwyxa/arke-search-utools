@@ -7,6 +7,7 @@ export interface OpenDialogOptions {
   title: string
   filters: Array<{ name: string; extensions: string[] }>
   properties: string[]
+  defaultPath?: string
 }
 
 export interface SettingsHost {

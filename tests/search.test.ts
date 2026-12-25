@@ -20,9 +20,12 @@ function services(): ArkeServices {
     checkConnection: vi.fn(),
     search: vi.fn<ArkeServices['search']>(),
     cancelSearch: vi.fn(),
+    cancelCheck: vi.fn(),
     getOpenedFolders: vi.fn(),
     cancelOpenedFolders: vi.fn(),
     switchDialogDirectory: vi.fn(),
+    resolveWindowDirectory: vi.fn(),
+    chooseFolder: vi.fn(),
     preview: vi.fn<ArkeServices['preview']>(),
     cancelPreview: vi.fn(),
   }
@@ -47,7 +50,10 @@ describe('useSearch', () => {
   it('debounces input and only submits the latest query', async () => {
     vi.useFakeTimers()
     const api = services()
-    vi.mocked(api.search).mockResolvedValue({ status: 'ok', data: { hits: [] } })
+    vi.mocked(api.search).mockResolvedValue({
+      status: 'ok',
+      data: { hits: [], more: false, total: 0 },
+    })
     const enabled = ref(true)
     const search = useSearch(api, enabled)
     search.setQuery('报')
@@ -56,7 +62,10 @@ describe('useSearch', () => {
     expect(api.search).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(api.search).toHaveBeenCalledTimes(1)
-    expect(api.search).toHaveBeenCalledWith(1, '报告', SEARCH_PAGE_SIZE)
+    expect(api.search).toHaveBeenCalledWith(1, '报告', {
+      scope: 'computer',
+      limit: SEARCH_PAGE_SIZE,
+    })
     expect(search.phase.value).toBe('empty')
   })
 
@@ -70,14 +79,22 @@ describe('useSearch', () => {
     search.setQuery('new', true)
     second.resolve({
       status: 'ok',
-      data: { hits: [{ path: 'D:\\new.txt', isDir: false, size: 0 }] },
+      data: {
+        hits: [{ path: 'D:\\new.txt', isDir: false, size: 0 }],
+        more: false,
+        total: 1,
+      },
     })
     await Promise.resolve()
     await Promise.resolve()
     expect(search.selected.value?.path).toBe('D:\\new.txt')
     first.resolve({
       status: 'ok',
-      data: { hits: [{ path: 'D:\\old.txt', isDir: false, size: null }] },
+      data: {
+        hits: [{ path: 'D:\\old.txt', isDir: false, size: null }],
+        more: false,
+        total: 1,
+      },
     })
     await Promise.resolve()
     await Promise.resolve()
@@ -102,6 +119,8 @@ describe('useSearch', () => {
           { path: 'D:\\a.txt', isDir: false, size: null },
           { path: 'D:\\b.txt', isDir: false, size: 12 },
         ],
+        more: false,
+        total: 2,
       },
     })
     const search = useSearch(api, ref(true))
@@ -121,14 +140,22 @@ describe('useSearch', () => {
   it('loads more by increasing the limit and preserves the selected path', async () => {
     const api = services()
     vi.mocked(api.search)
-      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(SEARCH_PAGE_SIZE) } })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { hits: makeHits(SEARCH_PAGE_SIZE), more: true, total: 120 },
+      })
       .mockResolvedValueOnce({
         status: 'ok',
         data: {
           hits: [{ path: 'D:\\new-first.txt', isDir: false, size: null }, ...makeHits(99)],
+          more: true,
+          total: 121,
         },
       })
-      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(120) } })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { hits: makeHits(120), more: false, total: 120 },
+      })
     const search = useSearch(api, ref(true))
 
     search.setQuery('txt', true)
@@ -136,7 +163,7 @@ describe('useSearch', () => {
     search.select(7)
     await search.loadMore()
 
-    expect(api.search).toHaveBeenNthCalledWith(2, 2, 'txt', 100)
+    expect(api.search).toHaveBeenNthCalledWith(2, 2, 'txt', { scope: 'computer', limit: 100 })
     expect(search.hits.value).toHaveLength(100)
     expect(search.hits.value[0]?.path).toBe('D:\\file-0.txt')
     expect(search.selected.value?.path).toBe('D:\\file-7.txt')
@@ -146,7 +173,7 @@ describe('useSearch', () => {
 
     await search.loadMore()
 
-    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', 200)
+    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', { scope: 'computer', limit: 200 })
     expect(search.hits.value).toHaveLength(121)
     expect(search.hasMore.value).toBe(false)
   })
@@ -155,7 +182,10 @@ describe('useSearch', () => {
     const api = services()
     const pending = deferred<ServiceResult<SearchData>>()
     vi.mocked(api.search)
-      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(SEARCH_PAGE_SIZE) } })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { hits: makeHits(SEARCH_PAGE_SIZE), more: true, total: 120 },
+      })
       .mockReturnValueOnce(pending.promise)
     const search = useSearch(api, ref(true))
 
@@ -167,7 +197,7 @@ describe('useSearch', () => {
     expect(api.search).toHaveBeenCalledTimes(2)
     expect(search.loadingMore.value).toBe(true)
 
-    pending.resolve({ status: 'ok', data: { hits: makeHits(100) } })
+    pending.resolve({ status: 'ok', data: { hits: makeHits(100), more: true, total: 120 } })
     await loading
     expect(search.loadingMore.value).toBe(false)
   })
@@ -175,9 +205,15 @@ describe('useSearch', () => {
   it('keeps existing hits when loading more fails and allows retry', async () => {
     const api = services()
     vi.mocked(api.search)
-      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(SEARCH_PAGE_SIZE) } })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { hits: makeHits(SEARCH_PAGE_SIZE), more: true, total: 120 },
+      })
       .mockResolvedValueOnce({ status: 'error', code: 'unavailable' })
-      .mockResolvedValueOnce({ status: 'ok', data: { hits: makeHits(75) } })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: { hits: makeHits(75), more: false, total: 75 },
+      })
     const search = useSearch(api, ref(true))
 
     search.setQuery('txt', true)
@@ -187,11 +223,11 @@ describe('useSearch', () => {
     expect(search.hits.value).toHaveLength(SEARCH_PAGE_SIZE)
     expect(search.phase.value).toBe('ready')
     expect(search.loadMoreError.value).toBe('unavailable')
-    expect(search.searchId.value).toBeNull()
+    expect(search.searchId.value).toBe(1)
 
     await search.loadMore()
 
-    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', 100)
+    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', { scope: 'computer', limit: 100 })
     expect(search.hits.value).toHaveLength(75)
     expect(search.loadMoreError.value).toBeNull()
     expect(search.hasMore.value).toBe(false)
@@ -199,19 +235,24 @@ describe('useSearch', () => {
 
   it('stops at the Arke limit even when every response is full', async () => {
     const api = services()
-    vi.mocked(api.search).mockImplementation(
-      async (_requestId, _query, limit = SEARCH_PAGE_SIZE) => ({
-        status: 'ok',
-        data: { hits: makeHits(limit) },
-      }),
-    )
+    vi.mocked(api.search).mockImplementation(async (_requestId, _query, options) => ({
+      status: 'ok',
+      data: {
+        hits: makeHits(options?.limit ?? SEARCH_PAGE_SIZE),
+        more: (options?.limit ?? SEARCH_PAGE_SIZE) < SEARCH_MAX_LIMIT,
+        total: (options?.limit ?? SEARCH_PAGE_SIZE) * 2,
+      },
+    }))
     const search = useSearch(api, ref(true))
 
     search.setQuery('txt', true)
     await settle()
     while (search.hasMore.value) await search.loadMore()
 
-    expect(api.search).toHaveBeenLastCalledWith(6, 'txt', SEARCH_MAX_LIMIT)
+    expect(api.search).toHaveBeenLastCalledWith(6, 'txt', {
+      scope: 'computer',
+      limit: SEARCH_MAX_LIMIT,
+    })
     expect(search.hits.value).toHaveLength(SEARCH_MAX_LIMIT)
     expect(search.hasMore.value).toBe(false)
   })
@@ -219,13 +260,15 @@ describe('useSearch', () => {
   it('caps appended results when new responses contain disjoint paths', async () => {
     const api = services()
     let offset = 0
-    vi.mocked(api.search).mockImplementation(
-      async (_requestId, _query, limit = SEARCH_PAGE_SIZE) => {
-        const hits = makeHits(limit, offset)
-        offset += limit
-        return { status: 'ok', data: { hits } }
-      },
-    )
+    vi.mocked(api.search).mockImplementation(async (_requestId, _query, options) => {
+      const limit = options?.limit ?? SEARCH_PAGE_SIZE
+      const hits = makeHits(limit, offset)
+      offset += limit
+      return {
+        status: 'ok',
+        data: { hits, more: limit < SEARCH_MAX_LIMIT, total: limit * 2 },
+      }
+    })
     const search = useSearch(api, ref(true))
 
     search.setQuery('txt', true)

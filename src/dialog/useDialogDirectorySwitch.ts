@@ -82,8 +82,17 @@ export function useDialogDirectorySwitch(services: ArkeServices, configured: Ref
       return
     }
     loadedRequestId = requestId
+    const hadPrevious = loadedRequestId === requestId
+    const previous = hadPrevious ? selected.value?.path : undefined
     folders.value = result.data.folders
-    selectedIndex.value = 0
+    const activeIndex = result.data.folders.findIndex((folder) => folder.active)
+    if (hadPrevious && previous && result.data.folders.some((folder) => folder.path === previous)) {
+      selectedIndex.value = result.data.folders.findIndex((folder) => folder.path === previous)
+    } else if (activeIndex >= 0) {
+      selectedIndex.value = activeIndex
+    } else {
+      selectedIndex.value = 0
+    }
     phase.value = folders.value.length === 0 ? 'empty' : 'ready'
   }
 

@@ -5,7 +5,11 @@ export function fileName(path: string): string {
 export function parentPath(path: string): string {
   const parts = path.split(/[\\/]/)
   parts.pop()
-  return parts.join('\\') || path
+  const joined = parts.join('\\')
+  if (/^[a-z]:$/i.test(joined)) return `${joined}\\`
+  if (/^\\\\[^\\]+\\?$/.test(joined)) return joined
+  if (/^\\\\[^\\]+\\[^\\]+\\?$/.test(joined)) return joined
+  return joined || path
 }
 
 export function fileManagerPath(target: { path: string; isDir: boolean }): string {

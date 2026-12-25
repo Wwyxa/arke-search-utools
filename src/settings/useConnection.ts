@@ -19,6 +19,8 @@ export const errorMessages: Record<ArkeErrorCode, string> = {
   output_limit: 'Arke 返回内容超出限制，请缩小查询范围。',
   protocol: 'Arke 返回的数据无法识别，请核对版本后重试。',
   switch_failed: '无法切换文件对话框目录，请确认对话框仍处于焦点状态后重试。',
+  directory_missing: '目标文件夹不存在或已移动，请重新选择文件夹。',
+  window_unavailable: '无法确定来源窗口所在的文件夹，请选择文件夹或重试。',
 }
 
 export function useConnection(services: ArkeServices) {
@@ -36,7 +38,7 @@ export function useConnection(services: ArkeServices) {
   let activeRequestId: number | null = null
 
   const cancelActive = () => {
-    if (activeRequestId !== null) services.cancelSearch(activeRequestId)
+    if (activeRequestId !== null) services.cancelCheck(activeRequestId)
     activeRequestId = null
     checking.value = false
   }

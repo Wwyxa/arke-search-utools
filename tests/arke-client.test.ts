@@ -66,6 +66,8 @@ describe('ArkeClient', () => {
       JSON.stringify({
         v: 1,
         hits: [{ path: 'D:\\资料\\报告.pdf', is_dir: false, size: 1 }],
+        more: false,
+        total: 1,
       }),
     )
     const split = bytes.indexOf(Buffer.from('报')) + 1
@@ -75,7 +77,12 @@ describe('ArkeClient', () => {
 
     await expect(resultPromise).resolves.toEqual({
       status: 'ok',
-      data: { hits: [{ path: 'D:\\资料\\报告.pdf', isDir: false, size: 1 }] },
+      data: {
+        hits: [{ path: 'D:\\资料\\报告.pdf', isDir: false, size: 1 }],
+        more: false,
+        total: 1,
+        legacyStats: false,
+      },
     })
   })
 
@@ -140,8 +147,11 @@ describe('ArkeClient', () => {
     const second = client.search(2, 'arke.exe', request)
     await flush()
     expect(spawnArke).toHaveBeenCalledTimes(2)
-    respond(children[1]!, { v: 1, hits: [] })
-    await expect(second).resolves.toEqual({ status: 'ok', data: { hits: [] } })
+    respond(children[1]!, { v: 1, hits: [], more: false, total: null })
+    await expect(second).resolves.toEqual({
+      status: 'ok',
+      data: { hits: [], more: false, total: null, legacyStats: false },
+    })
   })
 
   it('enforces the output limit', async () => {
@@ -168,8 +178,11 @@ describe('ArkeClient', () => {
     expect(spawnArke).toHaveBeenCalledTimes(2)
     client.cancel(1)
     expect(children[1]!.killed).toBe(false)
-    respond(children[1]!, { v: 1, hits: [] })
-    await expect(second).resolves.toEqual({ status: 'ok', data: { hits: [] } })
+    respond(children[1]!, { v: 1, hits: [], more: false, total: null })
+    await expect(second).resolves.toEqual({
+      status: 'ok',
+      data: { hits: [], more: false, total: null, legacyStats: false },
+    })
   })
 
   it('reports abnormal process exits', async () => {

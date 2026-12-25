@@ -19,9 +19,12 @@ function services(): ArkeServices {
     checkConnection: vi.fn(),
     search: vi.fn(),
     cancelSearch: vi.fn(),
+    cancelCheck: vi.fn(),
     getOpenedFolders: vi.fn<ArkeServices['getOpenedFolders']>(),
     cancelOpenedFolders: vi.fn<ArkeServices['cancelOpenedFolders']>(),
     switchDialogDirectory: vi.fn<ArkeServices['switchDialogDirectory']>(),
+    resolveWindowDirectory: vi.fn(),
+    chooseFolder: vi.fn(),
     preview: vi.fn(),
     cancelPreview: vi.fn(),
   }
@@ -71,6 +74,32 @@ describe('useDialogDirectorySwitch', () => {
     expect(api.switchDialogDirectory).toHaveBeenCalledWith(1, 'E:\\Backup')
     directory.leave()
     expect(api.cancelOpenedFolders).toHaveBeenCalledWith(1)
+    scope.stop()
+  })
+
+  it('selects the active folder first when it is not the first row', async () => {
+    vi.stubGlobal('utools', {
+      setSubInput: vi.fn(() => true),
+      removeSubInput: vi.fn(),
+      copyText: vi.fn(() => true),
+    })
+    const api = services()
+    vi.mocked(api.getOpenedFolders).mockResolvedValue({
+      status: 'ok',
+      data: {
+        folders: [
+          { path: 'D:\\Other', active: false },
+          { path: 'D:\\Work', active: true },
+        ],
+      },
+    })
+    const scope = effectScope()
+    const directory = scope.run(() => useDialogDirectorySwitch(api, ref(true)))!
+
+    directory.start()
+    await settle()
+    expect(directory.selected.value?.path).toBe('D:\\Work')
+    directory.leave()
     scope.stop()
   })
 

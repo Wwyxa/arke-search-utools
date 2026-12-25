@@ -11,9 +11,12 @@ function services(): ArkeServices {
     checkConnection: vi.fn(),
     search: vi.fn(),
     cancelSearch: vi.fn(),
+    cancelCheck: vi.fn(),
     getOpenedFolders: vi.fn(),
     cancelOpenedFolders: vi.fn(),
     switchDialogDirectory: vi.fn(),
+    resolveWindowDirectory: vi.fn(),
+    chooseFolder: vi.fn(),
     preview: vi.fn<ArkeServices['preview']>(),
     cancelPreview: vi.fn(),
   }

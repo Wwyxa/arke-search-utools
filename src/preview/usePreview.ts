@@ -88,6 +88,13 @@ export function usePreview(
       phase.value = 'idle'
       return
     }
+    if (
+      phase.value === 'ready' &&
+      data.value?.kind !== 'info' &&
+      data.value?.hit.path === hit.path
+    ) {
+      return
+    }
     phase.value = 'loading'
     const currentRevision = revision
     if (immediate) void load(hit, batchId, index, currentRevision)

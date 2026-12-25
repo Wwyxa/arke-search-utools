@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, toRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, toRef } from 'vue'
 import { useDialogDirectorySwitch } from './useDialogDirectorySwitch'
 import { errorMessages } from '../settings/useConnection'
 
@@ -17,9 +17,11 @@ function onKeydown(event: KeyboardEvent) {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     directory.move(1)
+    void nextTick(revealSelected)
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
     directory.move(-1)
+    void nextTick(revealSelected)
   } else if (event.key === 'Enter' && directory.selected.value) {
     event.preventDefault()
     void directory.switchSelected()
@@ -27,6 +29,11 @@ function onKeydown(event: KeyboardEvent) {
     event.preventDefault()
     directory.copySelected()
   }
+}
+
+function revealSelected() {
+  const element = document.querySelector<HTMLElement>('.dialog-folder-row.selected')
+  element?.scrollIntoView({ block: 'nearest' })
 }
 
 onBeforeUnmount(directory.leave)

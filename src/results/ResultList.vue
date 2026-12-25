@@ -13,11 +13,11 @@ const props = defineProps<{
   previewOpen: boolean
   loadingMore: boolean
   loadMoreError: string | null
+  incomplete: boolean
 }>()
 const emit = defineEmits<{
   select: [index: number]
   open: [hit: Hit]
-  example: [query: string]
   retry: []
   loadMore: []
   settings: []
@@ -31,7 +31,6 @@ const rows = computed(() => props.hits.map((hit, index) => ({ hit, index })))
 const sentinel = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
-const queryExamples = ['报告*', '*.pdf', 'a?b.*', 'ext:pdf dm:7d']
 
 async function revealSelected() {
   await nextTick()
@@ -84,7 +83,12 @@ function iconFor(hit: Hit): string {
 }
 
 function dispatchContextAction(action: ContextAction) {
-  if (context.value) emit('contextAction', action, context.value.hit)
+  if (context.value) {
+    const hit = context.value.hit
+    context.value = null
+    emit('contextAction', action, hit)
+    void nextTick(() => list.value?.focus())
+  }
 }
 
 watch(
@@ -107,26 +111,27 @@ function showContext(event: MouseEvent, hit: Hit, index: number) {
       <div class="empty-icon">⌕</div>
       <h2>搜索此电脑上的文件和文件夹</h2>
       <p>输入文件名或 Arke 筛选语法，结果来自本机索引</p>
-      <div class="query-examples" aria-label="搜索示例">
-        <button
-          v-for="query in queryExamples"
-          :key="query"
-          type="button"
-          class="query-example"
-          @click="emit('example', query)"
-        >
-          {{ query }}
-        </button>
-      </div>
       <details class="syntax-tips">
         <summary>搜索语法提示</summary>
         <div class="syntax-grid">
           <span><code>报告*</code>前缀匹配</span>
-          <span><code>a?b.*</code>单字符与后缀</span>
-          <span><code>'报告</code>精确匹配</span>
-          <span><code>ext:pdf dm:7d</code>组合筛选</span>
+          <span><code>a?b.*</code>单字符通配</span>
+          <span><code>'报告</code>精确匹配（无模糊）</span>
+          <span><code>"due date"</code>引号保留空格</span>
+          <span><code>ext:pdf;docx</code>扩展名筛选</span>
+          <span><code>*.png</code>通配符后缀</span>
+          <span><code>size:>10mb</code>大于指定大小</span>
+          <span><code>size:1mb..10mb</code>大小范围</span>
+          <span><code>size:large</code>大小档位</span>
+          <span><code>dm:today</code>今天修改</span>
+          <span><code>dm:7d</code>最近七天</span>
+          <span><code>dm:2026-11</code>指定月份</span>
+          <span><code>file:</code>仅文件</span>
+          <span><code>folder:</code>仅文件夹</span>
+          <span><code>type:image;video</code>类型组合</span>
+          <span><code>docs\report</code>目录名辅助查找</span>
         </div>
-        <p>支持 <code>*</code> 和 <code>?</code> 通配符；点击上方示例可直接搜索。</p>
+        <p>支持 <code>*</code> 和 <code>?</code> 通配符；多个条件用空格组合。</p>
       </details>
       <p class="muted privacy-note">不会上传文件内容，也不会保存搜索历史</p>
     </div>
@@ -143,9 +148,17 @@ function showContext(event: MouseEvent, hit: Hit, index: number) {
       </div>
     </div>
     <div v-else-if="phase === 'empty'" class="empty-state">
-      <div class="empty-icon">∅</div>
-      <h2>未找到匹配项</h2>
-      <p>试试更短的关键词，或移除部分筛选条件</p>
+      <div v-if="incomplete" class="incomplete-state">
+        <div class="empty-icon">⋯</div>
+        <h2>搜索尚未完成，暂未找到结果</h2>
+        <p>目录搜索可能因时限或截断只返回部分结果，可重试或缩小范围。</p>
+        <button class="secondary" type="button" @click="emit('retry')">重试</button>
+      </div>
+      <div v-else>
+        <div class="empty-icon">∅</div>
+        <h2>未找到匹配项</h2>
+        <p>试试更短的关键词，或移除部分筛选条件</p>
+      </div>
     </div>
     <template v-else>
       <div ref="list" class="result-list" role="listbox" aria-label="文件列表" tabindex="0">

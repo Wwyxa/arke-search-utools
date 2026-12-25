@@ -5,6 +5,9 @@ import type {
   OpenedFoldersData,
   SearchData,
   ServiceResult,
+  WindowPaneSnapshot,
+  WindowSnapshot,
+  WindowTabSnapshot,
 } from '../../shared/contracts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,6 +36,10 @@ function parseHit(value: unknown): Hit | null {
   }
 }
 
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
 function mapErrorCode(code: string): ArkeErrorCode {
   switch (code) {
     case 'bad_request':
@@ -42,6 +49,8 @@ function mapErrorCode(code: string): ArkeErrorCode {
       return 'incompatible'
     case 'unavailable':
       return 'unavailable'
+    case 'not_found':
+      return 'directory_missing'
     default:
       return 'protocol'
   }
@@ -72,7 +81,31 @@ export function parseSearchResponse(value: unknown): ServiceResult<SearchData> {
     if (!hit) return { status: 'error', code: 'protocol' }
     hits.push(hit)
   }
-  return { status: 'ok', data: { hits } }
+
+  const hasMore = Object.hasOwn(value, 'more')
+  const hasTotal = Object.hasOwn(value, 'total')
+  let more = false
+  if (hasMore) {
+    if (typeof value.more !== 'boolean') {
+      return { status: 'error', code: 'protocol' }
+    }
+    more = value.more
+  }
+  let total: number | null = null
+  let legacyStats = false
+  if (hasTotal) {
+    const rawTotal = value.total
+    if (rawTotal === null) {
+      total = null
+    } else if (isNonNegativeSafeInteger(rawTotal)) {
+      total = rawTotal
+      if (total < hits.length) return { status: 'error', code: 'protocol' }
+    } else {
+      return { status: 'error', code: 'protocol' }
+    }
+  }
+  if (!hasMore && !hasTotal) legacyStats = true
+  return { status: 'ok', data: { hits, more, total, legacyStats } }
 }
 
 export function parseStateResponse(value: unknown): ServiceResult<OpenedFoldersData> {
@@ -129,4 +162,52 @@ function parseError(value: unknown): ServiceResult<never> {
     return { status: 'error', code: 'protocol' }
   }
   return { status: 'error', code }
+}
+
+export function parseStateWindowsResponse(
+  value: unknown,
+): ServiceResult<{ windows: WindowSnapshot[] }> {
+  if (!isRecord(value) || value.v !== 1) return { status: 'error', code: 'protocol' }
+
+  const hasWindows = Object.hasOwn(value, 'windows')
+  const hasError = Object.hasOwn(value, 'error')
+  if (hasWindows === hasError) return { status: 'error', code: 'protocol' }
+  if (hasError) return parseError(value.error)
+  if (!Array.isArray(value.windows)) return { status: 'error', code: 'protocol' }
+
+  const windows: WindowSnapshot[] = []
+  for (const window of value.windows) {
+    if (
+      !isRecord(window) ||
+      typeof window.hwnd !== 'string' ||
+      typeof window.active !== 'boolean' ||
+      !Array.isArray(window.tabs)
+    ) {
+      return { status: 'error', code: 'protocol' }
+    }
+    const tabs: WindowTabSnapshot[] = []
+    for (const tab of window.tabs) {
+      if (!isRecord(tab) || typeof tab.active !== 'boolean' || !Array.isArray(tab.panes)) {
+        return { status: 'error', code: 'protocol' }
+      }
+      const panes: WindowPaneSnapshot[] = []
+      for (const pane of tab.panes) {
+        if (!isRecord(pane) || typeof pane.active !== 'boolean' || !isRecord(pane.location)) {
+          return { status: 'error', code: 'protocol' }
+        }
+        const location = pane.location
+        panes.push({
+          active: pane.active,
+          location: {
+            kind: typeof location.kind === 'string' ? location.kind : '',
+            ...(typeof location.path === 'string' ? { path: location.path } : {}),
+          },
+        })
+      }
+      tabs.push({ active: tab.active, panes })
+    }
+    windows.push({ hwnd: window.hwnd, active: window.active, tabs })
+  }
+
+  return { status: 'ok', data: { windows } }
 }

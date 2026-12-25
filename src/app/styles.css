@@ -557,29 +557,6 @@ p {
   background: var(--selected);
   font-size: 32px;
 }
-.query-examples {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 7px;
-  margin-top: 6px;
-}
-.query-example {
-  min-width: 70px;
-  padding: 6px 11px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 12px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
-}
-.query-example:hover {
-  border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
-  background: var(--selected);
-  color: var(--primary);
-}
 .syntax-tips {
   width: min(360px, 100%);
   margin-top: 6px;
@@ -603,7 +580,7 @@ p {
 }
 .syntax-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px 14px;
   margin: 12px 0;
   padding: 12px;
@@ -611,6 +588,8 @@ p {
   border-radius: 9px;
   background: var(--surface);
   text-align: left;
+  max-height: 280px;
+  overflow-y: auto;
 }
 .syntax-grid span {
   display: flex;

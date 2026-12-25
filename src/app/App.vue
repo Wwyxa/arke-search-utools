@@ -21,6 +21,7 @@ import {
   snapSidebarWidth,
 } from '../results/layout'
 import type { Hit } from '../../shared/contracts'
+import type { MatchWindow } from '../host'
 import { SEARCH_MAX_LIMIT } from '../../shared/query'
 
 const savedTheme = localStorage.getItem('theme')
@@ -38,6 +39,10 @@ const hostError = ref('')
 const feedback = ref('')
 const search = useSearch(window.services, searchReady)
 const resultList = ref<InstanceType<typeof ResultList> | null>(null)
+const windowSearch = ref(false)
+const windowResolving = ref(false)
+const windowDirectory = ref<{ path: string; displayName: string } | null>(null)
+const windowError = ref('')
 const preview = usePreview(
   window.services,
   previewOpen,
@@ -57,13 +62,88 @@ const workspaceStyle = computed(() => ({
 let sidebarDrag: { startX: number; startWidth: number } | null = null
 let session = 0
 let lastSyncedQuery = ''
+let windowLastPayload: MatchWindow | null = null
+const windowPlaceholder = computed(() =>
+  windowResolving.value
+    ? '正在确定窗口目录…'
+    : windowDirectory.value
+      ? `"${windowDirectory.value.displayName}" 内搜索`
+      : '正在确定窗口目录…',
+)
+
+function resetWindowScope() {
+  windowSearch.value = false
+  windowResolving.value = false
+  windowDirectory.value = null
+  windowLastPayload = null
+  windowError.value = ''
+  search.setScope('computer', null, null)
+}
+
+function displayNameFor(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, '')
+  if (/^[a-z]:\\?$/i.test(trimmed)) return trimmed.toUpperCase()
+  const segments = trimmed.split(/[\\/]/).filter(Boolean)
+  return segments.at(-1) ?? path
+}
+
+async function resolveWindowDirectory(source: MatchWindow) {
+  windowResolving.value = true
+  windowError.value = ''
+  const result = await window.services.resolveWindowDirectory(source)
+  if (result.status === 'error') {
+    windowResolving.value = false
+    windowError.value = connection.errorMessages[result.code] ?? '无法确定来源窗口的文件夹。'
+    return
+  }
+  const data = result.data
+  if (data.status === 'needs_selection') {
+    windowResolving.value = false
+    windowError.value = '无法确定当前窗口的文件夹，请选择文件夹或重试。'
+    return
+  }
+  if (data.status === 'error') {
+    windowResolving.value = false
+    windowError.value = connection.errorMessages[data.code] ?? '无法确定来源窗口的文件夹。'
+    return
+  }
+  windowDirectory.value = { path: data.path, displayName: data.displayName }
+  windowResolving.value = false
+  searchReady.value = true
+  search.setScope('folder', data.path, null)
+  await nextTick()
+  if (windowSearch.value) attachInput(windowPlaceholder.value)
+  if (search.query.value.trim()) search.setQuery(search.query.value, true)
+  else search.setQuery('*', true)
+}
+
+async function chooseWindowFolder() {
+  const result = await window.services.chooseFolder()
+  if (result.status === 'error') {
+    windowError.value = connection.errorMessages[result.code] ?? '选择文件夹失败。'
+    return
+  }
+  if (result.status !== 'ok') return
+  windowDirectory.value = { path: result.data, displayName: displayNameFor(result.data) }
+  searchReady.value = true
+  search.setScope('folder', result.data, null)
+  attachInput(windowPlaceholder.value)
+  if (search.query.value.trim()) search.setQuery(search.query.value, true)
+  else search.setQuery('*', true)
+}
 
 const selectedHit = computed(() => search.selected.value)
 const resultSummary = computed(() => {
   const count = search.hits.value.length
+  const total = search.total.value
   if (search.loadingMore.value) return '正在加载更多…'
   if (search.loadMoreError.value) return `已显示 ${count} 条`
-  if (search.hasMore.value) return `已显示 ${count} 条，滚动到底部加载更多`
+  if (search.hasMore.value) {
+    return total === null
+      ? `已显示 ${count} 条 · 总数未知`
+      : `已显示 ${count} / ${total.toLocaleString()} 条`
+  }
+  if (total !== null) return `已显示 ${count} / ${total.toLocaleString()} 条`
   if (count === SEARCH_MAX_LIMIT) return `已显示 ${count} 条，已达接口上限`
   return `${count} 条结果`
 })
@@ -83,7 +163,7 @@ const onSystemThemeChange = () => {
 }
 themeQuery.addEventListener('change', onSystemThemeChange)
 
-function attachInput() {
+function attachInput(placeholder: string) {
   const current = session
   lastSyncedQuery = search.query.value
   const accepted = utools.setSubInput(
@@ -92,7 +172,7 @@ function attachInput() {
       lastSyncedQuery = text
       search.setQuery(text)
     },
-    '搜索文件和文件夹',
+    placeholder,
     true,
   )
   if (!accepted) hostError.value = '无法启用搜索输入框，请退出后重新进入。'
@@ -103,7 +183,7 @@ async function activateSearch() {
   if (session === 0 || !connection.configured.value) return
   searchReady.value = true
   if (settingsOpen.value) utools.removeSubInput()
-  else attachInput()
+  else attachInput('搜索文件和文件夹')
 }
 watch(
   () => connection.configured.value,
@@ -118,7 +198,7 @@ async function connectAndSearch() {
   if (connection.connectionState.value === 'success' && !settingsOpen.value) search.start()
   else if (!settingsOpen.value) {
     searchReady.value = true
-    attachInput()
+    attachInput('搜索文件和文件夹')
   }
 }
 watch(
@@ -141,10 +221,23 @@ function closeSettings() {
     dialogSwitch.value?.start()
     return
   }
+  if (windowSearch.value) {
+    searchReady.value = connection.configured.value
+    if (!searchReady.value || !windowLastPayload) return
+    if (windowDirectory.value) {
+      attachInput(windowPlaceholder.value)
+      if (search.query.value.trim()) search.setQuery(search.query.value, true)
+      else search.setQuery('*', true)
+    } else {
+      void resolveWindowDirectory(windowLastPayload)
+    }
+    return
+  }
   searchReady.value = connection.configured.value
   if (searchReady.value) {
-    attachInput()
+    attachInput('搜索文件和文件夹')
     if (search.query.value && !utools.setSubInputValue(search.query.value)) {
+      lastSyncedQuery = search.query.value
       hostError.value = '恢复搜索输入失败，请重新输入查询。'
     }
   }
@@ -356,6 +449,30 @@ onMounted(() => {
     settingsOpen.value = !connection.configured.value
     feedback.value = ''
     hostError.value = ''
+    const isWindow = action.type === 'window' && action.code === 'arke-window-search'
+    if (isWindow) {
+      windowSearch.value = true
+      windowResolving.value = true
+      windowDirectory.value = null
+      windowError.value = ''
+      windowLastPayload = action.payload as MatchWindow
+      search.setScope('folder', null, null)
+      search.setQuery('')
+      attachInput(windowPlaceholder.value)
+      void connection.enter().then(async () => {
+        if (enteredSession !== session) return
+        if (!connection.configured.value) {
+          windowResolving.value = false
+          settingsOpen.value = true
+          return
+        }
+        void resolveWindowDirectory(action.payload as MatchWindow)
+      })
+      return
+    }
+    windowSearch.value = false
+    windowResolving.value = false
+    windowDirectory.value = null
     void connection.enter().then(async () => {
       if (enteredSession !== session) return
       if (featureMode.value === 'dialog-switch') {
@@ -372,6 +489,7 @@ onMounted(() => {
   utools.onPluginOut(() => {
     session += 1
     search.leave()
+    resetWindowScope()
     dialogSwitch.value?.leave()
     connection.leave()
     settingsOpen.value = true
@@ -385,6 +503,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportResize)
   session += 1
   search.leave()
+  resetWindowScope()
   dialogSwitch.value?.leave()
   connection.leave()
   themeQuery.removeEventListener('change', onSystemThemeChange)
@@ -434,9 +553,9 @@ onBeforeUnmount(() => {
         :load-more-error="
           search.loadMoreError.value ? connection.errorMessages[search.loadMoreError.value] : null
         "
+        :incomplete="search.incomplete.value"
         @select="search.select"
         @open="openHit"
-        @example="(query) => updateQuery(query, true)"
         @retry="search.retry"
         @load-more="search.loadMore"
         @settings="openSettings"
@@ -459,6 +578,17 @@ onBeforeUnmount(() => {
 
     <footer class="statusbar">
       <div class="status-left">
+        <button v-if="windowError" class="window-action" type="button" @click="chooseWindowFolder">
+          选择文件夹
+        </button>
+        <button
+          v-if="windowError"
+          class="window-action secondary"
+          type="button"
+          @click="resolveWindowDirectory(windowLastPayload as MatchWindow)"
+        >
+          重试
+        </button>
         <button
           class="icon-button"
           type="button"
@@ -471,6 +601,10 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <span class="result-summary" :title="resultSummary">{{ resultSummary }}</span>
+        <span v-if="windowError" class="window-error" role="status">{{ windowError }}</span>
+        <span v-else-if="windowSearch && windowDirectory" class="window-scope">
+          {{ windowDirectory.displayName }} 内搜索
+        </span>
       </div>
       <div class="footer-right">
         <span v-if="hostError || feedback" :class="{ error: hostError }" role="status">{{

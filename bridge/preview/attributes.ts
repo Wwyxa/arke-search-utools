@@ -33,6 +33,7 @@ const UNSAFE_ATTRIBUTES = OFFLINE | UNPINNED
 const ATTRIB = `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\attrib.exe`
 const NET = `${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\net.exe`
 const driveTypes = new Map<string, string>()
+const driveNetwork = new Set<string>()
 
 interface CommandResult {
   code: number | null
@@ -118,17 +119,19 @@ function runCommand(
 }
 
 async function readDriveType(drive: string, signal?: AbortSignal): Promise<string | null> {
+  // `drive` already includes the trailing colon (for example "D:").
+  if (driveNetwork.has(drive)) return 'Network'
+  // Only network mappings are cached: a local or removable drive can be remapped mid-session,
+  // and re-probing keeps the preview honest about whether content is safe to read.
   const cached = driveTypes.get(drive)
-  if (cached) return cached
-  const result = await runCommand(NET, ['use', `${drive}:`], signal, 800)
+  if (cached === 'Network') return 'Network'
+  const result = await runCommand(NET, ['use', drive], signal, 800)
   if (result.code === 0) {
     driveTypes.set(drive, 'Network')
+    driveNetwork.add(drive)
     return 'Network'
   }
-  if (result.code === 2) {
-    driveTypes.set(drive, 'Fixed')
-    return 'Fixed'
-  }
+  if (result.code === 2) return 'Fixed'
   return null
 }
 

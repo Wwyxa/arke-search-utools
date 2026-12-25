@@ -4,6 +4,9 @@ import type {
   ArkeServices,
   Hit,
   SearchData,
+  SearchKind,
+  SearchRequestOptions,
+  SearchScope,
   ServiceResult,
 } from '../../shared/contracts'
 import { SEARCH_MAX_LIMIT, SEARCH_PAGE_SIZE, validateQuery } from '../../shared/query'
@@ -23,13 +26,17 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   const firstElapsed = ref<number | null>(null)
   const loadingMore = ref(false)
   const loadMoreError = ref<ArkeErrorCode | null>(null)
+  const scope = ref<SearchScope>('computer')
+  const path = ref<string | null>(null)
+  const kind = ref<SearchKind | null>(null)
+  const resultMore = ref(false)
+  const resultTotal = ref<number | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
   let session = 0
   let requestId = 0
   let activeRequest: number | null = null
   let revision = 0
   let currentLimit = SEARCH_PAGE_SIZE
-  let exhausted = false
 
   const selected = computed(() => hits.value[selectedIndex.value] ?? null)
   const previewSelectedIndex = computed(() => {
@@ -38,8 +45,9 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   })
   const busy = computed(() => phase.value === 'waiting' || phase.value === 'loading')
   const hasMore = computed(
-    () => !exhausted && hits.value.length > 0 && currentLimit < SEARCH_MAX_LIMIT,
+    () => resultMore.value && currentLimit < SEARCH_MAX_LIMIT && hits.value.length > 0,
   )
+  const incomplete = computed(() => resultMore.value)
 
   const cancel = () => {
     revision += 1
@@ -52,6 +60,8 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     previewHits.value = []
     loadingMore.value = false
     loadMoreError.value = null
+    resultMore.value = false
+    resultTotal.value = null
   }
 
   const stop = () => {
@@ -63,7 +73,8 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     error.value = null
     phase.value = 'idle'
     currentLimit = SEARCH_PAGE_SIZE
-    exhausted = false
+    resultMore.value = false
+    resultTotal.value = null
   }
 
   const leave = () => {
@@ -71,8 +82,22 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     stop()
     enabled.value = false
     query.value = ''
+    scope.value = 'computer'
+    path.value = null
+    kind.value = null
     queryCount.value = 0
     firstElapsed.value = null
+  }
+
+  const resetSelection = () => {
+    hits.value = []
+    previewHits.value = []
+    selectedIndex.value = 0
+    elapsed.value = null
+    error.value = null
+    currentLimit = SEARCH_PAGE_SIZE
+    resultMore.value = false
+    resultTotal.value = null
   }
 
   const run = async (
@@ -93,27 +118,33 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     loadMoreError.value = null
     if (loadMoreRequest) {
       loadingMore.value = true
-      searchId.value = null
     } else {
       phase.value = 'loading'
       error.value = null
+      resultMore.value = false
+      resultTotal.value = null
     }
     const started = performance.now()
+    const searchOptions: SearchRequestOptions = { scope: scope.value, limit: requestedLimit }
+    if (path.value) searchOptions.path = path.value
+    if (kind.value) searchOptions.kind = kind.value
     const result = await services
-      .search(id, text, requestedLimit)
+      .search(id, text, searchOptions)
       .catch((): ServiceResult<SearchData> => ({ status: 'error', code: 'process' }))
     if (currentRevision !== revision || currentSession !== session) return
     activeRequest = null
     loadingMore.value = false
     if (result.status === 'ok') {
-      previewHits.value = result.data.hits
+      const data = result.data
+      previewHits.value = data.hits
       currentLimit = requestedLimit
-      exhausted = result.data.hits.length < requestedLimit || requestedLimit >= SEARCH_MAX_LIMIT
-      searchId.value = id
+      resultMore.value =
+        data.more || (data.legacyStats !== undefined && data.hits.length >= requestedLimit)
+      resultTotal.value = data.total
       if (loadMoreRequest) {
         const seen = new Set(hits.value.map((hit) => hit.path))
         const remaining = Math.max(0, SEARCH_MAX_LIMIT - hits.value.length)
-        const additions = result.data.hits
+        const additions = data.hits
           .filter((hit) => {
             if (seen.has(hit.path)) return false
             seen.add(hit.path)
@@ -123,8 +154,9 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
         hits.value = [...hits.value, ...additions]
         selectedIndex.value = Math.min(selectedIndex.value, Math.max(0, hits.value.length - 1))
       } else {
-        hits.value = result.data.hits
+        hits.value = data.hits
         selectedIndex.value = 0
+        searchId.value = id
         elapsed.value = Math.round(performance.now() - started)
         firstElapsed.value ??= elapsed.value
         queryCount.value += 1
@@ -134,9 +166,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
       if (loadMoreRequest) {
         loadMoreError.value = result.code
       } else {
-        hits.value = []
-        previewHits.value = []
-        selectedIndex.value = 0
+        resetSelection()
         searchId.value = null
         error.value = result.code
         phase.value = 'error'
@@ -144,19 +174,30 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     }
   }
 
+  const setScope = (
+    nextScope: SearchScope,
+    nextPath: string | null,
+    nextKind: SearchKind | null,
+  ) => {
+    if (scope.value === nextScope && path.value === nextPath && kind.value === nextKind) return
+    scope.value = nextScope
+    path.value = nextPath
+    kind.value = nextKind
+    cancel()
+    resetSelection()
+  }
+
   const setQuery = (text: string, immediate = false) => {
     if (!enabled.value) return
     query.value = text
     cancel()
-    hits.value = []
-    previewHits.value = []
-    selectedIndex.value = 0
-    elapsed.value = null
-    error.value = null
-    currentLimit = SEARCH_PAGE_SIZE
-    exhausted = false
+    resetSelection()
     const trimmed = text.trim()
     if (!trimmed) {
+      phase.value = 'idle'
+      return
+    }
+    if (scope.value === 'folder' && !path.value) {
       phase.value = 'idle'
       return
     }
@@ -212,7 +253,13 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     hasMore,
     loadingMore,
     loadMoreError,
+    incomplete,
+    scope,
+    path,
+    kind,
+    total: resultTotal,
     setQuery,
+    setScope,
     retry,
     loadMore,
     select,

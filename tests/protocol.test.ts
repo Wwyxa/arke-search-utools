@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decodeJson, parseSearchResponse, parseStateResponse } from '../bridge/arke/protocol'
+import {
+  decodeJson,
+  parseSearchResponse,
+  parseStateResponse,
+  parseStateWindowsResponse,
+} from '../bridge/arke/protocol'
 import { hasContentFilter, validateQuery } from '../shared/query'
 describe('Arke protocol', () => {
   it('maps hits and preserves unknown sizes as null', () => {
@@ -14,6 +19,8 @@ describe('Arke protocol', () => {
           size: Number.MAX_SAFE_INTEGER + 1,
         },
       ],
+      more: false,
+      total: 3,
       extension: true,
     })
 
@@ -25,7 +32,59 @@ describe('Arke protocol', () => {
           { path: 'D:\\资料\\目录', isDir: true, size: null },
           { path: 'C:\\large.bin', isDir: false, size: null },
         ],
+        more: false,
+        total: 3,
+        legacyStats: false,
       },
+    })
+  })
+
+  it('distinguishes missing, null and zero totals and rejects malformed stats', () => {
+    expect(parseSearchResponse({ v: 1, hits: [], more: false, total: null }).status).toBe('ok')
+    expect(parseSearchResponse({ v: 1, hits: [], more: false }).status).toBe('ok')
+    const legacy = parseSearchResponse({ v: 1, hits: [{ path: 'D:\\a', is_dir: false, size: 0 }] })
+    expect(legacy.status === 'ok' ? legacy.data : null).toEqual({
+      hits: [{ path: 'D:\\a', isDir: false, size: 0 }],
+      more: false,
+      total: null,
+      legacyStats: true,
+    })
+    expect(parseSearchResponse({ v: 1, hits: [], more: false, total: null }).status).toBe('ok')
+    const zero = parseSearchResponse({ v: 1, hits: [], more: false, total: 0 })
+    expect(zero.status === 'ok' ? zero.data : null).toEqual({
+      hits: [],
+      more: false,
+      total: 0,
+      legacyStats: false,
+    })
+    expect(
+      parseSearchResponse({ v: 1, hits: [{ path: 'D:\\a', is_dir: false, size: 0 }], more: false }),
+    ).toEqual({
+      status: 'ok',
+      data: {
+        hits: [{ path: 'D:\\a', isDir: false, size: 0 }],
+        more: false,
+        total: null,
+        legacyStats: false,
+      },
+    })
+    expect(
+      parseSearchResponse({
+        v: 1,
+        hits: [{ path: 'D:\\a', is_dir: false, size: 0 }],
+        more: false,
+        total: 0,
+      }),
+    ).toEqual({ status: 'error', code: 'protocol' })
+    expect(
+      parseSearchResponse({ v: 1, hits: [{ path: 'D:\\a', is_dir: false, size: 0 }], more: 'yes' }),
+    ).toEqual({ status: 'error', code: 'protocol' })
+  })
+
+  it('maps a missing folder to directory_missing', () => {
+    expect(parseSearchResponse({ v: 1, error: { code: 'not_found', message: 'x' } })).toEqual({
+      status: 'error',
+      code: 'directory_missing',
     })
   })
 
@@ -34,6 +93,8 @@ describe('Arke protocol', () => {
       parseSearchResponse({
         v: 1,
         hits: [{ path: 'relative.txt', is_dir: false, size: 1 }],
+        more: false,
+        total: null,
       }),
     ).toEqual({
       status: 'error',
@@ -156,6 +217,48 @@ describe('Arke protocol', () => {
           { path: 'D:\\Work', active: true },
           { path: 'E:\\Backup', active: false },
           { path: '\\\\server\\share', active: false },
+        ],
+      },
+    })
+  })
+
+  it('resolves the active folder pane of a matched Arke window', () => {
+    const result = parseStateWindowsResponse({
+      v: 1,
+      windows: [
+        {
+          hwnd: '0x1',
+          active: true,
+          tabs: [
+            {
+              active: true,
+              panes: [
+                { active: true, location: { kind: 'folder', path: 'D:\\Work' } },
+                { active: false, location: { kind: 'home' } },
+              ],
+            },
+          ],
+        },
+      ],
+    })
+
+    expect(result).toEqual({
+      status: 'ok',
+      data: {
+        windows: [
+          {
+            hwnd: '0x1',
+            active: true,
+            tabs: [
+              {
+                active: true,
+                panes: [
+                  { active: true, location: { kind: 'folder', path: 'D:\\Work' } },
+                  { active: false, location: { kind: 'home' } },
+                ],
+              },
+            ],
+          },
         ],
       },
     })
