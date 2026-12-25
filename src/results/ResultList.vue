@@ -174,7 +174,7 @@ function onListKeydown(event: KeyboardEvent) {
         <div class="syntax-grid">
           <span class="syntax-item warn">
             <code>D:\Work 关键词</code>
-            <span>手写路径（空格后输入关键词）</span>
+            <span>指定路径下搜索</span>
           </span>
           <span><code>报告*</code>前缀匹配</span>
           <span><code>a?b.*</code>单字符通配</span>

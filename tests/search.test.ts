@@ -179,6 +179,29 @@ describe('useSearch', () => {
     expect(search.phase.value).toBe('idle')
   })
 
+  it('restores the folder listing when the query is cleared inside a folder scope', async () => {
+    const api = services()
+    vi.mocked(api.search).mockResolvedValue({
+      status: 'ok',
+      data: { hits: makeHits(2), more: false, total: 2 },
+    })
+    const search = useSearch(api, ref(true))
+    search.setScope('folder', 'D:\\Work', null)
+    search.setQuery('txt', true)
+    await settle()
+    expect(search.phase.value).toBe('ready')
+    search.setQuery('', true)
+    expect(search.query.value).toBe('')
+    expect(api.search).toHaveBeenLastCalledWith(2, '*', {
+      scope: 'folder',
+      path: 'D:\\Work',
+      limit: SEARCH_PAGE_SIZE,
+    })
+    await settle()
+    expect(search.phase.value).toBe('ready')
+    expect(search.hits.value).toHaveLength(2)
+  })
+
   it('loads more by increasing the limit and preserves the selected path', async () => {
     const api = services()
     vi.mocked(api.search)

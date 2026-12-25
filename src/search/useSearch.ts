@@ -206,6 +206,11 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     if (!trimmed) {
       hits.value = []
       previewHits.value = []
+      if (scope.value === 'folder' && path.value) {
+        // 目录范围内清空关键词与进入时一致：恢复目录列表（*），不退回首页
+        void run('*', revision)
+        return
+      }
       phase.value = 'idle'
       return
     }
