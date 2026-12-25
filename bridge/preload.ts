@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { statSync } from 'node:fs'
 import { ArkeClient } from './arke/client'
 import { SettingsStore } from './settings/store'
 import { PreviewReader } from './preview/reader'
@@ -51,6 +52,7 @@ let activeOpenedFoldersRequestId: number | null = null
 let latestOpenedFolders: { requestId: number; paths: Set<string> } | null = null
 const dialogSwitchHost = createDialogSwitchHost(utools)
 const RESOLUTION_REQUEST_ID = 0x7ff00000
+const existsCache = new Map<string, boolean>()
 
 async function configuredPath(): Promise<ServiceResult<string>> {
   const result = await settings.getSettings()
@@ -376,6 +378,20 @@ const services: ArkeServices = {
     })
     if (!selected || selected.length === 0) return { status: 'error', code: 'invalid_query' }
     return { status: 'ok', data: normalizeFolderPath(selected[0]!) }
+  },
+  pathExists: async (path) => {
+    const cached = existsCache.get(path)
+    if (cached !== undefined) return { status: 'ok', data: cached }
+    try {
+      statSync(path)
+      if (existsCache.size < 64) existsCache.set(path, true)
+      return { status: 'ok', data: true }
+    } catch (error) {
+      // EACCES 等权限错误说明路径大概率存在，按存在处理；ENOENT 才是真的不存在
+      const exists = (error as NodeJS.ErrnoException).code !== 'ENOENT'
+      if (existsCache.size < 64) existsCache.set(path, exists)
+      return { status: 'ok', data: exists }
+    }
   },
   preview: (requestId, searchId, index) => previews.preview(requestId, searchId, index),
   cancelPreview: (requestId) => previews.cancel(requestId),

@@ -128,10 +128,16 @@ export function parseHandwrittenScope(text: string): HandwrittenScope | null {
     query: trimmed.slice(pathMatch.length).trim(),
   }
 }
+
 const ABSOLUTE_FOLDER_PATH = /^(?:[a-z]:(?:\\|\/)|\\\\[^\\]+\\[^\\]+)/i
 
 export function isAbsoluteFolderPath(path: string): boolean {
   return ABSOLUTE_FOLDER_PATH.test(path)
+}
+
+/** UNC/网络共享路径：本地存在性检查可能走网络且很慢，交给 Arke 判定。 */
+export function isNetworkPath(path: string): boolean {
+  return /^(?:\\\\|\/\/)/.test(path)
 }
 
 export function normalizeFolderPath(path: string): string {

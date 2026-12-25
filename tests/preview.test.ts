@@ -17,6 +17,7 @@ function services(): ArkeServices {
     switchDialogDirectory: vi.fn(),
     resolveWindowDirectory: vi.fn(),
     chooseFolder: vi.fn(),
+    pathExists: vi.fn(),
     preview: vi.fn<ArkeServices['preview']>(),
     cancelPreview: vi.fn(),
   }

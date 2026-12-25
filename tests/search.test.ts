@@ -26,6 +26,7 @@ function services(): ArkeServices {
     switchDialogDirectory: vi.fn(),
     resolveWindowDirectory: vi.fn(),
     chooseFolder: vi.fn(),
+    pathExists: vi.fn(),
     preview: vi.fn<ArkeServices['preview']>(),
     cancelPreview: vi.fn(),
   }
@@ -343,5 +344,46 @@ describe('useSearch', () => {
     expect(search.hits.value).toHaveLength(SEARCH_MAX_LIMIT)
     expect(new Set(search.hits.value.map((hit) => hit.path)).size).toBe(SEARCH_MAX_LIMIT)
     expect(search.hasMore.value).toBe(false)
+  })
+
+  it('reuses the result when the same query is submitted again', async () => {
+    const api = services()
+    vi.mocked(api.search).mockResolvedValue({
+      status: 'ok',
+      data: { hits: makeHits(1), more: false, total: 1 },
+    })
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    search.setQuery('txt', true)
+    await settle()
+    search.retry()
+
+    expect(api.search).toHaveBeenCalledTimes(1)
+    expect(search.hits.value).toHaveLength(1)
+    expect(search.phase.value).toBe('ready')
+  })
+
+  it('re-queries when the folder scope changes', async () => {
+    const api = services()
+    vi.mocked(api.search).mockResolvedValue({
+      status: 'ok',
+      data: { hits: makeHits(1), more: false, total: 1 },
+    })
+    const search = useSearch(api, ref(true))
+
+    search.setQuery('txt', true)
+    await settle()
+    search.setScope('folder', 'D:\\Work', null)
+    search.setQuery('txt', true)
+    await settle()
+
+    expect(api.search).toHaveBeenCalledTimes(2)
+    expect(api.search).toHaveBeenNthCalledWith(2, 2, 'txt', {
+      scope: 'folder',
+      path: 'D:\\Work',
+      limit: SEARCH_PAGE_SIZE,
+    })
   })
 })

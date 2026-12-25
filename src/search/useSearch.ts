@@ -37,6 +37,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   let activeRequest: number | null = null
   let revision = 0
   let currentLimit = SEARCH_PAGE_SIZE
+  let lastRuntimeKey = ''
 
   const selected = computed(() => hits.value[selectedIndex.value] ?? null)
   const previewSelectedIndex = computed(() => {
@@ -74,6 +75,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     error.value = null
     phase.value = 'idle'
     currentLimit = SEARCH_PAGE_SIZE
+    lastRuntimeKey = ''
     resultMore.value = false
     resultTotal.value = null
   }
@@ -112,6 +114,17 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
       phase.value = 'error'
       return
     }
+    const runtimeKey = `${scope.value}|${path.value ?? ''}|${kind.value ?? ''}|${text}|${requestedLimit}`
+    if (
+      !loadMoreRequest &&
+      hits.value.length > 0 &&
+      phase.value === 'ready' &&
+      runtimeKey === lastRuntimeKey
+    ) {
+      // 相同范围与查询（重试、回退、手写路径停顿后重复提交）直接复用上一轮结果
+      return
+    }
+    lastRuntimeKey = runtimeKey
     const currentSession = session
     const id = ++requestId
     activeRequest = id
@@ -195,6 +208,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     kind.value = nextKind
     cancel()
     resetSelection()
+    lastRuntimeKey = ''
   }
 
   const setQuery = (text: string, immediate = false) => {
@@ -253,6 +267,8 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   const start = () => {
     session += 1
     cancel()
+    // 换程序路径重进等场景结果可能变化，清空旧命中避免命中结果缓存
+    hits.value = []
     phase.value = 'idle'
     setQuery(query.value, true)
   }

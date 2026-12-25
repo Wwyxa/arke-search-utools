@@ -24,10 +24,12 @@ import type { Hit } from '../../shared/contracts'
 import type { MatchFile, MatchWindow } from '../host'
 import {
   SEARCH_MAX_LIMIT,
+  isNetworkPath,
   normalizeFolderPath,
   parseHandwrittenScope,
   queryWithoutFolderPrefix,
 } from '../../shared/query'
+import type { HandwrittenScope } from '../../shared/query'
 
 const savedTheme = localStorage.getItem('theme')
 const theme = ref<Theme>(
@@ -70,6 +72,8 @@ const workspaceStyle = computed(() => ({
 let sidebarDrag: { startX: number; startWidth: number } | null = null
 let session = 0
 let lastSyncedQuery = ''
+const HANDWRITTEN_SETTLE_MS = 500
+let handwrittenTimer: ReturnType<typeof setTimeout> | undefined
 let windowLastPayload: MatchWindow | null = null
 const windowPlaceholder = computed(() =>
   folderResolving.value
@@ -193,25 +197,21 @@ function onSubInputChange(text: string) {
     applyFolderScope(parsed.path, displayNameFor(parsed.path))
     handwrittenScopeActive = true
     // 路径保留在输入框中，仅把路径后的文本作为查询
-    search.setQuery(parsed.query || '*', true)
-    lastSyncedQuery = text
+    scheduleHandwrittenQuery(parsed, text)
     return
   }
+  if (handwrittenTimer) {
+    clearTimeout(handwrittenTimer)
+    handwrittenTimer = undefined
+  }
   if (handwrittenScopeActive) {
-    // 手写路径被删除或编辑成普通关键词：回到窗口范围；
-    // 非窗口会话保留已确定的手写目录，避免继续输入 content: 时范围被清掉
+    // 手写路径被删除或编辑成普通关键词：取消文件夹搜索模式，回到全电脑搜索。
+    // 窗口入口与其余范围入口清空关键词仍保留已确定的目录范围，二者语义不同。
     handwrittenScopeActive = false
-    if (windowDirectory.value) {
-      folderScope.value = windowDirectory.value
-      search.setScope('folder', windowDirectory.value.path, null)
-    } else if (folderScope.value) {
-      // 保持原目录范围
-    } else {
-      folderScope.value = null
-      search.setScope('computer', null, null)
-    }
+    folderScope.value = null
+    search.setScope('computer', null, null)
     lastSyncedQuery = text
-    search.setQuery(queryWithoutFolderPrefix(text, currentFolderPath()), true)
+    search.setQuery(text, true)
     return
   }
   // 只有窗口入口才有“回到窗口范围”的概念；否则（文件夹右键、选中文件夹入口）
@@ -222,6 +222,30 @@ function onSubInputChange(text: string) {
   }
   lastSyncedQuery = text
   search.setQuery(queryWithoutFolderPrefix(text, currentFolderPath()), true)
+}
+
+/** 手写路径：停顿后确认路径存在再查询。输入过程中不发 Arke 请求，路径尚未补全时继续等待下一键。 */
+function scheduleHandwrittenQuery(parsed: HandwrittenScope, text: string) {
+  if (handwrittenTimer) clearTimeout(handwrittenTimer)
+  handwrittenTimer = setTimeout(() => {
+    handwrittenTimer = undefined
+    void finalizeHandwrittenQuery(parsed, text)
+  }, HANDWRITTEN_SETTLE_MS)
+}
+
+async function finalizeHandwrittenQuery(parsed: HandwrittenScope, text: string) {
+  if (!handwrittenScopeActive || currentFolderPath() !== parsed.path) return
+  if (isNetworkPath(parsed.path)) {
+    // UNC 根目录不做本地存在性检查（可能走网络且慢），直接交给 Arke 判定
+    search.setQuery(parsed.query || '*', true)
+    lastSyncedQuery = text
+    return
+  }
+  const result = await window.services.pathExists(parsed.path)
+  if (result.status !== 'ok' || !result.data) return
+  if (!handwrittenScopeActive || currentFolderPath() !== parsed.path) return
+  search.setQuery(parsed.query || '*', true)
+  lastSyncedQuery = text
 }
 
 function currentFolderPath(): string | null {

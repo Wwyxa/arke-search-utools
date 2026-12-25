@@ -138,6 +138,7 @@ export interface ArkeServices {
     { status: 'ok'; data: WindowDirectoryState } | { status: 'error'; code: ArkeErrorCode }
   >
   chooseFolder(): Promise<ServiceResult<string>>
+  pathExists(path: string): Promise<ServiceResult<boolean>>
   preview(requestId: number, searchId: number, index: number): Promise<ServiceResult<PreviewData>>
   cancelPreview(requestId: number): void
 }

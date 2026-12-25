@@ -24,6 +24,7 @@ function mockServices(): ArkeServices {
     switchDialogDirectory: vi.fn<ArkeServices['switchDialogDirectory']>(),
     resolveWindowDirectory: vi.fn(),
     chooseFolder: vi.fn(),
+    pathExists: vi.fn(),
     preview: vi.fn<ArkeServices['preview']>(),
     cancelPreview: vi.fn<ArkeServices['cancelPreview']>(),
   }
