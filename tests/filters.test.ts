@@ -53,5 +53,7 @@ describe('query filters', () => {
   it('does not strip category conditions with unknown values', () => {
     expect(clearCategory('报告 file:demo type:unknown').query).toBe('报告 file:demo type:unknown')
     expect(clearCategory('报告 file: type:image').query).toBe('报告')
+    expect(clearCategory('报告 type:EXE;docs').query).toBe('报告')
+    expect(clearCategory('报告 file: type:app;unknown').query).toBe('报告 file: type:app;unknown')
   })
 })

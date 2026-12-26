@@ -88,20 +88,17 @@ export function usePreview(
       phase.value = 'idle'
       return
     }
-    if (
-      phase.value === 'ready' &&
-      data.value?.kind !== 'info' &&
-      data.value?.hit.path === hit.path
-    ) {
-      return
-    }
     phase.value = 'loading'
     const currentRevision = revision
     if (immediate) void load(hit, batchId, index, currentRevision)
     else timer = setTimeout(() => void load(hit, batchId, index, currentRevision), 120)
   }
 
-  watch([enabled, hits, selectedIndex, searchId], () => schedule(), { immediate: true })
+  watch(
+    [enabled, () => hits.value[selectedIndex.value], selectedIndex, searchId],
+    () => schedule(),
+    { immediate: true },
+  )
   onScopeDispose(cancel)
 
   return { phase, data, objectUrl, error, retry: () => schedule(true), cancel }

@@ -16,13 +16,7 @@ export interface FilterEdit {
   error: string | null
 }
 
-export interface SavedFilter {
-  id: string
-  name: string
-  text: string
-  scope: 'computer' | 'folder'
-  path: string | null
-}
+export type { SavedFilter } from '../../shared/preferences'
 
 export function tokenizeQuery(query: string): QueryToken[] {
   const tokens: QueryToken[] = []
@@ -50,28 +44,27 @@ export function tokenizeQuery(query: string): QueryToken[] {
   return tokens
 }
 
-const KNOWN_TYPE_VALUES = new Set([
-  '',
-  'document',
-  'image',
-  'video',
-  'audio',
-  'archive',
-  'text',
-  'code',
-  'executable',
-  'ebook',
-  'cad',
-  'disk',
-  'system',
-  'other',
-])
+const TYPE_GROUPS = [
+  ['folder', 'folders', 'dir'],
+  ['document', 'documents', 'doc', 'docs'],
+  ['image', 'images', 'picture', 'pictures', 'pic', 'photo'],
+  ['audio', 'music', 'sound'],
+  ['video', 'videos', 'movie'],
+  ['archive', 'archives', 'zip', 'compressed'],
+  ['code', 'source'],
+  ['app', 'apps', 'exe', 'program', 'executable'],
+]
 
-function isValidCategoryValue(key: FilterKey, value: string): boolean {
-  if (key === 'file') return value === ''
-  if (key === 'folder') return value === ''
-  if (key === 'type') return KNOWN_TYPE_VALUES.has(value.toLowerCase())
-  return true
+export function canonicalType(value: string) {
+  const type = value.toLowerCase()
+  return TYPE_GROUPS.find((group) => group.includes(type))?.[0]
+}
+
+export function isCategory({ key, value }: FilterToken): boolean {
+  if (key === 'file' || key === 'folder') return value === ''
+  if (key !== 'type') return false
+  const types = value.split(/[;,]/).filter(Boolean)
+  return types.length > 0 && types.every(canonicalType)
 }
 
 export function parseFilters(query: string): FilterToken[] {
@@ -97,24 +90,17 @@ function replaceRange(query: string, start: number, end: number, value: string):
 }
 
 export function clearCategory(query: string): FilterEdit {
+  const filters = parseFilters(query)
   let next = query
-  for (const key of ['file', 'folder', 'type'] as FilterKey[]) {
-    const matches = parseFilters(next).filter(
-      (token) => token.key === key && isValidCategoryValue(key, token.value),
-    )
-    if (matches.length > 1) {
-      return { query, error: `存在多个 ${key}: 条件，请在输入框中手动修改` }
+  for (const key of ['file', 'folder', 'type'] as const) {
+    const matches = filters.filter((token) => token.key === key)
+    if (!matches.length) continue
+    if (matches.some((token) => !isCategory(token))) {
+      return { query, error: `无法识别 ${key}: 条件，请在输入框中手动修改` }
     }
-    if (matches.length === 1) {
-      const token = matches[0]!
-      let start = token.start
-      let end = token.end
-      while (next[end] !== undefined && /\s/.test(next[end]!)) end += 1
-      if (end === next.length) {
-        while (start > 0 && /\s/.test(next[start - 1]!)) start -= 1
-      }
-      next = replaceRange(next, start, end, '')
-    }
+    const edit = editFilter(next, key, null)
+    if (edit.error) return { query, error: edit.error }
+    next = edit.query
   }
   return { query: next, error: null }
 }
@@ -140,8 +126,4 @@ export function editFilter(query: string, key: FilterKey, value: string | null):
   if (value === null) return { query, error: null }
   const prefix = query.trim().length === 0 ? '' : `${query.trimEnd()} `
   return { query: `${prefix}${key}:${value}`, error: null }
-}
-
-export function savedFilterName(query: string): string {
-  return query.trim() || '未命名筛选'
 }

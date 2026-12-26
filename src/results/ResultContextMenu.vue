@@ -9,7 +9,6 @@ export type ContextAction =
 const props = defineProps<{ hit: Hit; x: number; y: number }>()
 const emit = defineEmits<{ action: [action: ContextAction]; close: [] }>()
 const revealLabel = computed(() => (props.hit.isDir ? '打开文件夹' : '打开所在文件夹'))
-const searchBelowVisible = computed(() => props.hit.isDir)
 const menu = ref<HTMLElement | null>(null)
 const left = ref(props.x)
 const top = ref(props.y)
@@ -33,6 +32,10 @@ const items: Array<{ action: ContextAction; label: string; shortcut?: string; ic
   { action: 'copyParent', label: '复制上级目录', icon: 'M3 7h7l2 2h9v10H3zm9 10v-6m-3 3 3-3 3 3' },
   { action: 'searchBelow', label: '在此文件夹内搜索', icon: 'M4 6h16M4 12h16M4 18h10' },
 ]
+
+const visibleItems = computed(() =>
+  items.filter((item) => props.hit.isDir || item.action !== 'searchBelow'),
+)
 
 function fileName(path: string) {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path
@@ -97,8 +100,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="context-separator"></div>
     <button
-      v-for="item in items"
-      v-show="item.action !== 'searchBelow' || searchBelowVisible"
+      v-for="item in visibleItems"
       :key="item.action"
       class="context-item"
       type="button"

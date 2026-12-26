@@ -13,6 +13,8 @@ function deferred<T>() {
 
 function services(): ArkeServices {
   return {
+    loadPreferences: vi.fn(),
+    savePreferences: vi.fn(),
     getSettings: vi.fn(),
     discoverArke: vi.fn(),
     chooseArke: vi.fn(),

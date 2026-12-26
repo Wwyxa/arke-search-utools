@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { usePreferences } from '../src/settings/usePreferences'
+import { useSavedFilters } from '../src/search/useSavedFilters'
 import type { SettingsHost } from '../bridge/settings/store'
 import { SettingsStore } from '../bridge/settings/store'
 
@@ -34,7 +36,65 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.unstubAllGlobals()
   await rm(root, { recursive: true, force: true })
+})
+
+describe('local preferences', () => {
+  it('restores migrated settings and new bookmarks from disk without browser storage', () => {
+    const folder = { id: 'a', name: '代码', scope: 'folder', path: 'D:\\My Projects' }
+    const legacy = new Map([
+      ['theme', 'dark'],
+      ['savedFilters', JSON.stringify([{ ...folder, text: '"D:\\My Projects" ext:ts' }, null])],
+    ])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => legacy.get(key) ?? null,
+      removeItem: (key: string) => legacy.delete(key),
+    })
+    const prefs = usePreferences(new SettingsStore(host))
+    expect([...legacy.keys()]).toEqual(['savedFilters'])
+    const query = { text: '', scope: 'folder', path: 'D:\\Work', kind: 'file' } as const
+    useSavedFilters(prefs).save('文件', query)
+    vi.unstubAllGlobals()
+    expect(usePreferences(new SettingsStore(host)).data.value).toMatchObject({
+      theme: 'dark',
+      savedFilters: [
+        { ...folder, text: 'ext:ts' },
+        { name: '文件', ...query },
+      ],
+    })
+  })
+
+  it('does not acknowledge failed saves or discard legacy values', () => {
+    const removeItem = vi.fn()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === 'theme' ? 'dark' : null),
+      removeItem,
+    })
+    const prefs = usePreferences({
+      loadPreferences: () => ({ status: 'ok', data: null }),
+      savePreferences: () => ({ status: 'error', code: 'configuration' }),
+    })
+    expect(removeItem).not.toHaveBeenCalled()
+    expect(prefs.update({ theme: 'light' })).toBe(false)
+    expect(prefs.data.value.theme).toBe('dark')
+    expect(prefs.error.value).toBeTruthy()
+  })
+
+  it('keeps unreadable or incompatible preference files intact', async () => {
+    await mkdir(host.dataPath)
+    const file = path.join(host.dataPath, 'preferences.json')
+    for (const value of [
+      '{broken',
+      '{"version":2}',
+      '{"version":1,"savedFilters":[{"path":null}]}',
+    ]) {
+      await writeFile(file, value)
+      const prefs = usePreferences(new SettingsStore(host))
+      expect(prefs.update({ theme: 'dark' })).toBe(false)
+      expect(await readFile(file, 'utf8')).toBe(value)
+    }
+  })
 })
 
 describe('SettingsStore', () => {

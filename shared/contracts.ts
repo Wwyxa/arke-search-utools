@@ -1,3 +1,5 @@
+import type { Preferences } from './preferences'
+
 export type ArkeErrorCode =
   | 'configuration'
   | 'process'
@@ -32,6 +34,7 @@ export type SearchScope = 'computer' | 'folder'
 export type SearchKind = 'file' | 'folder'
 
 export interface SearchRequestOptions {
+  extendSearchId?: number
   scope?: SearchScope
   path?: string
   kind?: SearchKind
@@ -118,6 +121,8 @@ export interface MatchWindow {
 }
 
 export interface ArkeServices {
+  loadPreferences(): ServiceResult<Preferences | null>
+  savePreferences(value: Preferences): ServiceResult<null>
   getSettings(): Promise<ServiceResult<SettingsData>>
   discoverArke(): Promise<ServiceResult<SettingsData>>
   chooseArke(): Promise<ServiceResult<SettingsData>>

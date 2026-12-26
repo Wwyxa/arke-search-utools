@@ -2,12 +2,13 @@
 
 [简体中文](./README.md)
 
-Search files and folders indexed by Arke from uTools, with opening, revealing, copying and preview, plus directory switching for Windows file dialogs.
+Use Arke in uTools to find, open, reveal, copy and preview files and folders. You can also switch a Windows file dialog to a folder open in Arke.
 
 ## Features
 
-- **Search** (entry `Arke 搜索` / `as`): type to search, results follow Arke's default order; open, reveal in the default file manager, copy the full path, or copy the file
-- **Advanced filters**: type, extension, size and modified-date conditions; hand-written syntax and filter controls share one query text
+- **Search** (`Arke 搜索` / `as`) lists results in Arke's default order. The footer shows how many results have loaded and the total when known. Scroll to the bottom to load more.
+- **Folder search** covers the chosen folder and its subfolders. Start from the active Explorer or Arke window, a selected folder, a folder result, or a typed path.
+- **Advanced filters** cover files and folders, type, extension, size and modification date. Save a query from the filter panel and use its sidebar bookmark to restore the terms, filters and folder. Right-click to manage bookmarks or customize built-in categories.
 - **Preview** (off by default): text and code, Markdown render/source toggle, paginated PDF, static images, media playback and archive listings
 - **Directory switch** (entry `Arke 切换目录` / `切换 Arke 目录`): lists folders open in Arke's windows, tabs and panes, and jumps the original Windows Open/Save As dialog to the chosen folder
 
@@ -15,7 +16,7 @@ Search files and folders indexed by Arke from uTools, with opening, revealing, c
 
 **Recommended**: install **Arke-search** from the [uTools plugin marketplace](https://www.u-tools.cn).
 
-Requirements: Windows 10 / 11, **Arke 0.12.0 or newer** running with a completed first index. The plugin never starts Arke itself and never changes its settings.
+Use Windows 10 or 11 with Arke running and its first index complete. Basic search requires Arke 0.12.0 or later. **Folder search, in-folder content search and the file/folder selector require Arke 0.15.0 or later.** The plugin does not start Arke or change its settings.
 
 ## Usage
 
@@ -23,27 +24,32 @@ Requirements: Windows 10 / 11, **Arke 0.12.0 or newer** running with a completed
 | ------------- | ------------ | --------------------------------------------------- |
 | Select result | ↑ / ↓        | Keep the current selection visible                  |
 | Open          | Enter        | Open the file or folder with the system default app |
-| File manager  | Ctrl+Enter   | Reveal a file in its folder; open a folder itself   |
-| Copy path     | Ctrl+Shift+C | Copy the full path of the current item              |
+| File manager  | Ctrl+Enter   | Open the containing folder or the selected folder   |
+| Copy path     | Ctrl+Shift+C | Copy selected paths, one per line                   |
 | Copy file     | Ctrl+C       | Put the file or folder on the system clipboard      |
+| Back          | Alt+←        | Return to the previous search scope                 |
+| Refresh       | F5           | Recheck the typed path and refresh the search       |
 
-The query syntax follows Arke's search guide, e.g. `报告*`, `ext:pdf;docx`, `size:>10mb`, `dm:7d`; `content:` is not available on this API and is reported clearly instead of being silently dropped.
+These shortcuts work when the results list has focus. Arke queries support `报告*`, `ext:pdf;docx`, `size:>10mb` and `dm:7d`. Use `content:` only within a folder.
+
+Try `D:\Work report`, `"D:\My Projects" ext:ts` or `D: report` to search a folder or drive. Clear the keywords to list results in the current folder. Remove the path prefix or click the folder icon in the sidebar to leave that scope.
 
 ## Build
 
 ```bash
 npm ci
-npm run check   # typecheck, lint, format check, tests and build
-npm run build   # produce dist/
+npm run check   # typecheck, lint, check formatting, test and build into dist/
 ```
 
-Then load `dist/plugin.json` in the uTools developer tools. The build output contains only runtime files; the preload is plain CommonJS with no tests, source maps or native binaries.
+Load `dist/plugin.json` in the uTools developer tools. The build includes a readable CommonJS preload and excludes tests, source maps and native binaries.
 
 ## Relationship with Arke
 
-The plugin talks to Arke only through its public integration API: the `arke.exe --api -` command line channel with JSON v1 `search` and `state` commands. This repository does not include Arke source code and never starts or modifies Arke's resident process or index; the interface contract follows the upstream [Integration API](https://github.com/Koimsurai/Arke/blob/main/docs/integration.md).
+The plugin runs `arke.exe --api -` to send JSON v1 `search` and `state` commands through Arke's public [Integration API](https://github.com/Koimsurai/Arke/blob/main/docs/integration.md). This repository does not include Arke source code. The plugin leaves Arke's index unchanged.
 
-Privacy: queries, paths, hits and preview content are never logged, uploaded or synced. The Arke path, theme and preview toggle are stored on the local machine only.
+The Arke path, theme, preview toggle, sidebar width, category settings and saved filters (including terms, folder and file kind) stay in the plugin’s local uTools data directory. The plugin keeps no search history and never logs, uploads or syncs queries, paths, results or previews.
+
+On upgrade, the plugin migrates readable preferences. It cannot recover data already cleared from the old storage. Failed saves display an error.
 
 ## License
 

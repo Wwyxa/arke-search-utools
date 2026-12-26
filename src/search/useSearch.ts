@@ -9,21 +9,24 @@ import type {
   SearchScope,
   ServiceResult,
 } from '../../shared/contracts'
-import { SEARCH_MAX_LIMIT, SEARCH_PAGE_SIZE, validateQuery } from '../../shared/query'
+import { appendHits, SEARCH_MAX_LIMIT, SEARCH_PAGE_SIZE, validateQuery } from '../../shared/query'
 
-export type SearchPhase = 'idle' | 'waiting' | 'loading' | 'ready' | 'empty' | 'error'
+export type ResultPhase = 'idle' | 'ready' | 'empty' | 'error'
+export type SearchPhase = ResultPhase | 'waiting' | 'loading'
 
 export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   const query = ref('')
-  const phase = ref<SearchPhase>('idle')
-  const hits = ref<Hit[]>([])
-  const previewHits = ref<Hit[]>([])
+  const displayPhase = ref<ResultPhase>('idle')
+  const pending = ref<'waiting' | 'loading' | null>(null)
+  const phase = computed<SearchPhase>(() => pending.value ?? displayPhase.value)
+  const displayedHits = ref<Hit[]>([])
   const selectedIndex = ref(0)
   const searchId = ref<number | null>(null)
+  // 等待新结果时保留画面，只有有效批次的命中可以操作或预览。
+  const hits = computed(() => (searchId.value === null ? [] : displayedHits.value))
   const error = ref<ArkeErrorCode | null>(null)
+  const folderError = ref('')
   const elapsed = ref<number | null>(null)
-  const queryCount = ref(0)
-  const firstElapsed = ref<number | null>(null)
   const loadingMore = ref(false)
   const loadMoreError = ref<ArkeErrorCode | null>(null)
   const scope = ref<SearchScope>('computer')
@@ -36,20 +39,30 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   let requestId = 0
   let activeRequest: number | null = null
   let revision = 0
-  let currentLimit = SEARCH_PAGE_SIZE
-  let lastRuntimeKey = ''
+  const currentLimit = ref(SEARCH_PAGE_SIZE)
+  const effectiveQuery = computed(() => query.value.trim() || (path.value || kind.value ? '*' : ''))
 
   const selected = computed(() => hits.value[selectedIndex.value] ?? null)
-  const previewSelectedIndex = computed(() => {
-    const path = selected.value?.path
-    return path ? previewHits.value.findIndex((hit) => hit.path === path) : -1
-  })
-  const inFlight = ref(false)
-  const busy = computed(() => inFlight.value || phase.value === 'waiting')
+  const busy = computed(() => pending.value !== null || loadingMore.value)
   const hasMore = computed(
-    () => resultMore.value && currentLimit < SEARCH_MAX_LIMIT && hits.value.length > 0,
+    () =>
+      resultMore.value &&
+      currentLimit.value < SEARCH_MAX_LIMIT &&
+      displayedHits.value.length > 0 &&
+      displayedHits.value.length < SEARCH_MAX_LIMIT,
   )
   const incomplete = computed(() => resultMore.value)
+  const resultSummary = computed(() => {
+    const count = displayedHits.value.length
+    const total = resultTotal.value
+    // 扩容合并保留旧行，最新一次返回的总数可能小于已显示条数。
+    if (total !== null && total >= count)
+      return `已显示 ${count} / ${total.toLocaleString('zh-CN')} 条`
+    if (displayPhase.value === 'ready' || displayPhase.value === 'empty') {
+      return `已显示 ${count} 条 · 总数未知`
+    }
+    return `已显示 ${count} 条`
+  })
 
   const cancel = () => {
     revision += 1
@@ -58,26 +71,27 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     const requestToCancel = activeRequest ?? searchId.value
     if (requestToCancel !== null) services.cancelSearch(requestToCancel)
     activeRequest = null
-    inFlight.value = false
+    pending.value = null
     searchId.value = null
     loadingMore.value = false
     loadMoreError.value = null
+  }
+
+  const resetResults = (code: ArkeErrorCode | null = null) => {
+    displayedHits.value = []
+    selectedIndex.value = 0
+    elapsed.value = null
+    error.value = code
+    folderError.value = ''
+    displayPhase.value = code ? 'error' : 'idle'
     resultMore.value = false
     resultTotal.value = null
+    currentLimit.value = SEARCH_PAGE_SIZE
   }
 
   const stop = () => {
     cancel()
-    hits.value = []
-    previewHits.value = []
-    selectedIndex.value = 0
-    elapsed.value = null
-    error.value = null
-    phase.value = 'idle'
-    currentLimit = SEARCH_PAGE_SIZE
-    lastRuntimeKey = ''
-    resultMore.value = false
-    resultTotal.value = null
+    resetResults()
   }
 
   const leave = () => {
@@ -88,60 +102,20 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     scope.value = 'computer'
     path.value = null
     kind.value = null
-    queryCount.value = 0
-    firstElapsed.value = null
   }
 
-  const resetSelection = () => {
-    previewHits.value = []
-    selectedIndex.value = 0
-    elapsed.value = null
-    error.value = null
-    currentLimit = SEARCH_PAGE_SIZE
-    resultMore.value = false
-    resultTotal.value = null
-  }
-
-  const run = async (
-    text: string,
-    currentRevision: number,
-    requestedLimit = SEARCH_PAGE_SIZE,
-    loadMoreRequest = false,
-  ) => {
-    const queryError = validateQuery(text, scope.value === 'folder' && Boolean(path.value))
-    if (queryError) {
-      error.value = queryError
-      phase.value = 'error'
-      return
-    }
-    const runtimeKey = `${scope.value}|${path.value ?? ''}|${kind.value ?? ''}|${text}|${requestedLimit}`
-    if (
-      !loadMoreRequest &&
-      hits.value.length > 0 &&
-      phase.value === 'ready' &&
-      runtimeKey === lastRuntimeKey
-    ) {
-      // 相同范围与查询（重试、回退、手写路径停顿后重复提交）直接复用上一轮结果
-      return
-    }
-    lastRuntimeKey = runtimeKey
+  const run = async (requestedLimit = SEARCH_PAGE_SIZE, loadMoreRequest = false) => {
+    const currentRevision = revision
+    const text = effectiveQuery.value
     const currentSession = session
     const id = ++requestId
     activeRequest = id
-    inFlight.value = true
     loadMoreError.value = null
-    if (loadMoreRequest) {
-      loadingMore.value = true
-    } else {
-      error.value = null
-      resultMore.value = false
-      resultTotal.value = null
-      // 搜索很快：有旧结果时保持原列表不动，结果到了再整体替换，
-      // 不显示“正在搜索/更新中”中间态；首次查询才显示加载状态。
-      if (hits.value.length === 0) phase.value = 'loading'
-    }
+    if (loadMoreRequest) loadingMore.value = true
+    else pending.value = 'loading'
     const started = performance.now()
     const searchOptions: SearchRequestOptions = { scope: scope.value, limit: requestedLimit }
+    if (loadMoreRequest && searchId.value !== null) searchOptions.extendSearchId = searchId.value
     if (path.value) searchOptions.path = path.value
     if (kind.value) searchOptions.kind = kind.value
     const result = await services
@@ -149,52 +123,38 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
       .catch((): ServiceResult<SearchData> => ({ status: 'error', code: 'process' }))
     if (currentRevision !== revision || currentSession !== session) return
     activeRequest = null
-    inFlight.value = false
+    pending.value = null
     loadingMore.value = false
-    if (result.status === 'cancelled') return
-    if (result.status === 'ok') {
-      const data = result.data
-      previewHits.value = data.hits
-      currentLimit = requestedLimit
-      resultMore.value =
-        data.more || (data.legacyStats !== undefined && data.hits.length >= requestedLimit)
-      resultTotal.value = data.total
-      if (loadMoreRequest) {
-        const seen = new Set(hits.value.map((hit) => hit.path))
-        const remaining = Math.max(0, SEARCH_MAX_LIMIT - hits.value.length)
-        const additions = data.hits
-          .filter((hit) => {
-            if (seen.has(hit.path)) return false
-            seen.add(hit.path)
-            return true
-          })
-          .slice(0, remaining)
-        hits.value = [...hits.value, ...additions]
-        selectedIndex.value = Math.min(selectedIndex.value, Math.max(0, hits.value.length - 1))
-      } else {
-        const previousPath = selected.value?.path
-        hits.value = data.hits
-        const nextIndex = previousPath
-          ? data.hits.findIndex((hit) => hit.path === previousPath)
-          : -1
-        selectedIndex.value = nextIndex >= 0 ? nextIndex : 0
-        searchId.value = id
-        elapsed.value = Math.round(performance.now() - started)
-        firstElapsed.value ??= elapsed.value
-        queryCount.value += 1
-      }
-      phase.value = hits.value.length > 0 ? 'ready' : 'empty'
-    } else if (result.status === 'error') {
-      if (loadMoreRequest) {
-        loadMoreError.value = result.code
-      } else {
-        hits.value = []
-        resetSelection()
-        searchId.value = null
-        error.value = result.code
-        phase.value = 'error'
-      }
+    if (result.status === 'cancelled') {
+      if (!loadMoreRequest) resetResults()
+      return
     }
+    if (result.status === 'error') {
+      if (loadMoreRequest) loadMoreError.value = result.code
+      else resetResults(result.code)
+      return
+    }
+
+    const data = result.data
+    currentLimit.value = requestedLimit
+    resultMore.value =
+      data.more || (data.legacyStats === true && data.hits.length >= requestedLimit)
+    resultTotal.value = data.total
+    error.value = null
+    folderError.value = ''
+    if (loadMoreRequest) {
+      displayedHits.value = appendHits(displayedHits.value, data.hits)
+    } else {
+      const previousPath = displayedHits.value[selectedIndex.value]?.path
+      selectedIndex.value = Math.max(
+        0,
+        data.hits.findIndex((hit) => hit.path === previousPath),
+      )
+      displayedHits.value = data.hits
+      searchId.value = id
+      elapsed.value = Math.round(performance.now() - started)
+    }
+    displayPhase.value = displayedHits.value.length > 0 ? 'ready' : 'empty'
   }
 
   const setScope = (
@@ -207,56 +167,35 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     path.value = nextPath
     kind.value = nextKind
     cancel()
-    resetSelection()
-    lastRuntimeKey = ''
   }
 
-  const setQuery = (text: string, immediate = false) => {
+  const setQuery = (text: string, immediate = false, force = false) => {
     if (!enabled.value) return
-    query.value = text
+    if (!force && text === query.value && (busy.value || searchId.value !== null)) return
     cancel()
-    resetSelection()
-    const trimmed = text.trim()
-    if (!trimmed) {
-      hits.value = []
-      previewHits.value = []
-      if (scope.value === 'folder' && path.value) {
-        // 目录范围内清空关键词与进入时一致：恢复目录列表（*），不退回首页
-        void run('*', revision)
-        return
-      }
-      phase.value = 'idle'
-      return
-    }
-    if (scope.value === 'folder' && !path.value) {
-      // 目录范围尚未解析完成（如窗口目录还在确定）时不校验正文，
-      // 避免把 content: 误报为不支持；范围就绪后再次输入即放行
-      hits.value = []
-      previewHits.value = []
-      phase.value = 'idle'
-      return
-    }
-    if (validateQuery(trimmed, scope.value === 'folder' && Boolean(path.value))) {
-      void run(trimmed, revision)
-      return
-    }
-    if (immediate) {
-      void run(trimmed, revision)
+    query.value = text
+    if (scope.value === 'folder' && !path.value) return
+    if (!effectiveQuery.value) return resetResults()
+    const queryError = validateQuery(effectiveQuery.value, scope.value === 'folder')
+    if (queryError) return resetResults(queryError)
+    if (immediate || !text.trim()) {
+      void run()
     } else {
-      phase.value = 'waiting'
-      timer = setTimeout(() => void run(trimmed, revision), 150)
+      pending.value = 'waiting'
+      timer = setTimeout(() => void run(), 150)
     }
   }
 
-  const retry = () => setQuery(query.value, true)
+  const retry = () => setQuery(query.value, true, true)
 
   const loadMore = async () => {
-    if (!enabled.value || busy.value || loadingMore.value || !hasMore.value) return
-    await run(query.value, revision, Math.min(currentLimit * 2, SEARCH_MAX_LIMIT), true)
+    if (!enabled.value || busy.value || !hasMore.value || searchId.value === null) return
+    await run(Math.min(currentLimit.value * 2, SEARCH_MAX_LIMIT), true)
   }
 
   const select = (index: number) => {
-    if (!busy.value && index >= 0 && index < hits.value.length) selectedIndex.value = index
+    if (searchId.value !== null && index >= 0 && index < hits.value.length)
+      selectedIndex.value = index
   }
 
   const move = (delta: number) => {
@@ -264,44 +203,33 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     select((selectedIndex.value + delta + hits.value.length) % hits.value.length)
   }
 
-  const start = () => {
-    session += 1
-    cancel()
-    // 换程序路径重进等场景结果可能变化，清空旧命中避免命中结果缓存
-    hits.value = []
-    phase.value = 'idle'
-    setQuery(query.value, true)
-  }
-
   return {
     query,
     phase,
+    displayPhase,
+    displayedHits,
     hits,
-    previewHits,
     selected,
     selectedIndex,
-    previewSelectedIndex,
     searchId,
     error,
+    folderError,
     elapsed,
-    queryCount,
-    firstElapsed,
     busy,
     hasMore,
     loadingMore,
     loadMoreError,
     incomplete,
+    resultSummary,
     scope,
     path,
     kind,
-    total: resultTotal,
     setQuery,
     setScope,
     retry,
     loadMore,
     select,
     move,
-    start,
     stop,
     leave,
   }

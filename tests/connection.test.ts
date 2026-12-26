@@ -12,6 +12,8 @@ function deferred<T>() {
 
 function mockServices(): ArkeServices {
   return {
+    loadPreferences: vi.fn(),
+    savePreferences: vi.fn(),
     getSettings: vi.fn<ArkeServices['getSettings']>(),
     chooseArke: vi.fn<ArkeServices['chooseArke']>(),
     discoverArke: vi.fn<ArkeServices['discoverArke']>(),

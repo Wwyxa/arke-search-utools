@@ -49,6 +49,12 @@ function runAction(action: 'rename' | 'restore' | 'hide') {
   if (action === 'rename') startRename()
   else if (action === 'restore') emit('restoreName')
   else emit('hide')
+  if (action !== 'rename') emit('close')
+}
+
+function showCategory(label: string) {
+  emit('show', label)
+  emit('close')
 }
 
 function commitRename() {
@@ -117,7 +123,7 @@ onBeforeUnmount(() => {
         class="context-item"
         type="button"
         role="menuitem"
-        @click="emit('show', item)"
+        @click="showCategory(item)"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 6h16M4 12h10m-3-3 3 3-3 3" />

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { parseFilters, savedFilterName, type FilterKey } from '../search/filters'
+import type { SearchKind } from '../../shared/contracts'
+import { parseFilters, type FilterKey } from '../search/filters'
 import FilterSelect from './FilterSelect.vue'
 const sizeOptions = [
   { value: '', label: '不限' },
@@ -15,7 +16,15 @@ const dateOptions = [
   { value: '7d', label: '最近 7 天' },
   { value: '30d', label: '最近 30 天' },
 ]
-const props = defineProps<{ query: string; scope: 'computer' | 'folder' }>()
+const props = defineProps<{
+  query: string
+  kind: SearchKind | null
+  folderName: string
+  canSave: boolean
+}>()
+const defaultName = computed(
+  () => props.query.trim() || props.folderName || (props.kind === 'folder' ? '文件夹' : '文件'),
+)
 const emit = defineEmits<{ edit: [key: FilterKey, value: string | null]; save: [name: string] }>()
 const filters = computed(() => parseFilters(props.query))
 const details = ref<HTMLDetailsElement | null>(null)
@@ -30,8 +39,8 @@ function apply(value: string | null, key: FilterKey) {
   utools.subInputFocus()
 }
 function saveCurrent() {
-  if (filters.value.length === 0 && props.scope !== 'folder') return
-  emit('save', saveName.value.trim())
+  if (!props.canSave) return
+  emit('save', saveName.value.trim() || defaultName.value)
   saveName.value = ''
   details.value?.removeAttribute('open')
   utools.subInputFocus()
@@ -43,12 +52,17 @@ function saveCurrent() {
     <summary>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4" /></svg>
       <span class="summary-label">更多筛选</span>
-      <span v-if="filters.length" class="filter-count">{{ filters.length }}</span>
+      <span v-if="filters.length || kind" class="filter-count">{{
+        filters.length + (kind ? 1 : 0)
+      }}</span>
     </summary>
     <div class="filter-popover">
-      <div v-if="filters.length" class="popover-section">
+      <div v-if="filters.length || kind" class="popover-section">
         <span class="popover-title">当前条件</span>
         <div class="popover-chips">
+          <button v-if="kind" class="chip" type="button" @click="emit('edit', kind, null)">
+            {{ kind === 'file' ? '文件' : '文件夹' }}
+          </button>
           <button
             v-for="filter in filters"
             :key="`${filter.start}-${filter.text}`"
@@ -90,14 +104,10 @@ function saveCurrent() {
           @change="apply(value($event), 'dm')"
         />
       </label>
-      <div v-if="filters.length || scope === 'folder'" class="popover-section">
+      <div v-if="canSave" class="popover-section">
         <span class="popover-title">保存当前查询</span>
         <div class="save-row">
-          <input
-            v-model="saveName"
-            :placeholder="savedFilterName(query)"
-            @keyup.enter="saveCurrent"
-          />
+          <input v-model="saveName" :placeholder="defaultName" @keyup.enter="saveCurrent" />
           <button type="button" class="save-button" @click="saveCurrent">保存</button>
         </div>
       </div>

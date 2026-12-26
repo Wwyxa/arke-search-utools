@@ -12,7 +12,7 @@ export const errorMessages: Record<ArkeErrorCode, string> = {
   configuration: 'Arke 程序配置不可用，请重新选择程序。',
   process: '无法启动 Arke，请检查程序路径和权限后重试。',
   invalid_query: '查询内容无效，请检查输入。',
-  content_unsupported: '当前 Arke 接口无法搜索文件内容，请移除 content: 条件。',
+  content_unsupported: '全电脑搜索不支持正文，请先指定文件夹或移除 content: 条件。',
   incompatible: 'Arke 版本或接口不兼容，请核对程序路径和版本。',
   unavailable: 'Arke 暂不可用，请检查主程序是否运行、全电脑搜索是否开启以及首次索引是否完成。',
   timeout: 'Arke 响应超时，请稍后重试。',

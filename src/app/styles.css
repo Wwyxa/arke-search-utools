@@ -383,7 +383,7 @@ p {
 }
 .filter-sidebar.collapsed .category span,
 .filter-sidebar.collapsed .saved-category span,
-.filter-sidebar.collapsed .sidebar-filters,
+.filter-sidebar.collapsed .sidebar-filters .chip:not(.folder-chip),
 .filter-sidebar.collapsed .summary-label {
   display: none;
 }
@@ -533,6 +533,7 @@ p {
   background: color-mix(in srgb, var(--primary) 8%, transparent);
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--primary) 55%, transparent);
 }
+.window-scope,
 .result-summary {
   margin-left: 14px;
 }
@@ -1139,6 +1140,10 @@ code {
   width: 28px;
   height: 28px;
 }
+.window-scope {
+  flex: 1;
+}
+.window-scope,
 .result-summary {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1155,6 +1160,7 @@ kbd {
   margin-left: 3px;
 }
 .footer-right {
+  max-width: 54%;
   flex-shrink: 0;
   min-width: 0;
   display: flex;

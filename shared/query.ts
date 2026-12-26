@@ -1,4 +1,4 @@
-import type { ArkeErrorCode, SearchKind, SearchScope } from './contracts'
+import type { ArkeErrorCode, Hit, SearchKind, SearchScope } from './contracts'
 
 export interface SearchRequest {
   v: 1
@@ -18,6 +18,19 @@ export interface StateRequest {
 
 export const SEARCH_PAGE_SIZE = 50
 export const SEARCH_MAX_LIMIT = 1000
+
+// 扩容会重新查询，结果可能重排或缺项。列表和预览必须使用相同的下标。
+export function appendHits(current: Hit[], incoming: Hit[]): Hit[] {
+  const merged = [...current]
+  const seen = new Set(current.map((hit) => hit.path))
+  for (const hit of incoming) {
+    if (merged.length >= SEARCH_MAX_LIMIT) break
+    if (seen.has(hit.path)) continue
+    seen.add(hit.path)
+    merged.push(hit)
+  }
+  return merged
+}
 
 export function hasContentFilter(query: string): boolean {
   let inQuotes = false
@@ -88,45 +101,19 @@ export interface HandwrittenScope {
   query: string
 }
 
-const DRIVE_ROOT = /^[a-z]:$/i
-const DRIVE_PATH = /^[a-z]:(?:\\|\/)[^\s]*/i
-const UNC_PATH = /^(?:\\\\|\/\/)[^\s]*/i
+// 绝对路径尚未输入完整时暂停搜索，避免把半截路径发给全电脑搜索。
+export function hasFolderPrefix(text: string): boolean {
+  return /^"?(?:[a-z]:(?:[\\/]|\s|"|$)|\\\\|\/\/)/i.test(text.trimStart())
+}
 
-/**
- * 手写范围统一语法（输入以明确绝对路径开头）：
- *  - 带引号：`"D:\My Projects" ext:ts`，路径取引号内文本，空格后为关键词。
- *  - 根盘符：`D:` 或 `D:\` 表示整盘范围。
- *  - 路径 + 空格 + 关键词：`D:\Work 报告`——关键词必须在空格之后。
- *    不带空格紧跟的内容视为路径的一部分，例如 `D:\Work\sub` 是进入子目录范围，
- *    与窗口入口「列出目录内容」语义一致。
- * 其余文本保持为 Arke 的关键词/目录名辅助查询（如 `docs\report`）。
- */
 export function parseHandwrittenScope(text: string): HandwrittenScope | null {
   const trimmed = text.trim()
-  if (!trimmed) return null
-
-  if (trimmed.startsWith('"')) {
-    const closing = trimmed.indexOf('"', 1)
-    if (closing < 0) return null
-    const candidate = trimmed.slice(1, closing)
-    if (!isAbsoluteFolderPath(candidate)) return null
-    const query = trimmed.slice(closing + 1).trim()
-    return { scope: 'folder', path: normalizeFolderPath(candidate), query }
-  }
-
-  if (DRIVE_ROOT.test(trimmed)) {
-    return { scope: 'folder', path: normalizeFolderPath(trimmed), query: '' }
-  }
-
-  const driveMatch = DRIVE_PATH.exec(trimmed)
-  const uncMatch = UNC_PATH.exec(trimmed)
-  const pathMatch = driveMatch?.[0] ?? uncMatch?.[0]
-  if (!pathMatch) return null
-  return {
-    scope: 'folder',
-    path: normalizeFolderPath(pathMatch),
-    query: trimmed.slice(pathMatch.length).trim(),
-  }
+  if (!hasFolderPrefix(trimmed)) return null
+  const match = /^(?:"([^"]+)"|(\S+))(?:\s+([\s\S]*))?$/.exec(trimmed)
+  if (!match) return null
+  const path = normalizeFolderPath(match[1] ?? match[2]!)
+  if (!isAbsoluteFolderPath(path)) return null
+  return { scope: 'folder', path, query: match[3] ?? '' }
 }
 
 const ABSOLUTE_FOLDER_PATH = /^(?:[a-z]:(?:\\|\/)|\\\\[^\\]+\\[^\\]+)/i
@@ -145,21 +132,6 @@ export function normalizeFolderPath(path: string): string {
   // 盘符根目录保留 `D:\`，避免变成不绝对的 `D:`
   if (/^[a-z]:$/i.test(normalized)) return `${normalized}\\`
   return normalized
-}
-
-/**
- * 输入框文本去除已确定目录的前缀，得到查询关键词。
- * 例如 `D:\Work\ 报告` 在范围 `D:\Work` 时返回 `报告`；仅路径时返回 `*`。
- * 文本不以该目录开头时原样返回（如窗口入口的纯关键词）。
- */
-export function queryWithoutFolderPrefix(text: string, folder: string | null): string {
-  if (!folder) return text
-  const normalizedFolder = folder.replace(/\//g, '\\').replace(/[\\/]+$/, '')
-  const normalized = text.replace(/\//g, '\\')
-  const prefix = `${normalizedFolder}\\`
-  if (!normalized.toLowerCase().startsWith(prefix.toLowerCase())) return text
-  const remainder = normalized.slice(prefix.length).trim()
-  return remainder || '*'
 }
 
 export function isWithinFolder(path: string, folder: string): boolean {

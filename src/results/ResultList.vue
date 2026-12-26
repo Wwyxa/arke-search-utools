@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Hit } from '../../shared/contracts'
+import type { ResultPhase } from '../search/useSearch'
 import ResultContextMenu, { type ContextAction } from './ResultContextMenu.vue'
 import { fileName, formatSize, parentPath } from './paths'
 import { revealRow } from './scroll'
 
 const props = defineProps<{
   hits: Hit[]
+  searchId: number | null
+  folderError: string
   selectedIndex: number
-  phase: string
+  phase: ResultPhase
   errorMessage: string | null
   previewOpen: boolean
   loadingMore: boolean
@@ -35,11 +38,19 @@ let observer: IntersectionObserver | null = null
 
 const selectedPaths = ref<Set<string>>(new Set())
 const focusIndex = ref(0)
-const multiSelect = computed(() => selectedPaths.value.size > 1)
-const focusHit = computed(() => props.hits[focusIndex.value] ?? null)
+watch([() => props.searchId, () => props.hits], ([id, hits], [previousId]) => {
+  context.value = null
+  if (!hits.length || (id !== null && id !== previousId)) {
+    selectedPaths.value.clear()
+    focusIndex.value = props.selectedIndex
+    if (hits.length && list.value) void revealSelected()
+  }
+  void nextTick(observeSentinel)
+})
 
 async function revealSelected() {
   await nextTick()
+  if (props.searchId === null) return
   const selected = list.value?.querySelector<HTMLElement>('.result-row.selected')
   if (!list.value || !selected) return
   const scroller =
@@ -53,7 +64,7 @@ defineExpose({ revealSelected })
 
 function observeSentinel() {
   observer?.disconnect()
-  if (sentinel.value) observer?.observe(sentinel.value)
+  if (sentinel.value && props.searchId !== null) observer?.observe(sentinel.value)
 }
 
 onMounted(() => {
@@ -67,11 +78,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => observer?.disconnect())
-
-watch(
-  () => [props.hits, props.phase],
-  () => void nextTick(observeSentinel),
-)
 
 function iconFor(hit: Hit): string {
   const key = hit.isDir ? 'folder' : `.${fileName(hit.path).split('.').pop()?.toLowerCase() ?? ''}`
@@ -97,25 +103,24 @@ function dispatchContextAction(action: ContextAction) {
   }
 }
 
-watch(
-  () => props.hits,
-  () => {
-    context.value = null
-  },
-)
-
 function onRowClick(event: MouseEvent, hit: Hit, index: number) {
-  focusIndex.value = index
+  if (!event.shiftKey) focusIndex.value = index
+  else if (!selectedPaths.value.size) focusIndex.value = props.selectedIndex
   if (event.ctrlKey || event.metaKey) {
     const next = new Set(selectedPaths.value)
-    if (next.has(hit.path)) next.delete(hit.path)
+    const current = props.hits[props.selectedIndex]
+    if (!next.size && current) next.add(current.path)
+    if (next.has(hit.path) && next.size > 1) next.delete(hit.path)
     else next.add(hit.path)
     selectedPaths.value = next
-    emit('select', index)
+    focusIndex.value = next.has(hit.path)
+      ? index
+      : props.hits.findIndex((item) => next.has(item.path))
+    emit('select', focusIndex.value)
     return
   }
-  if (event.shiftKey && selectedPaths.value.size > 0) {
-    const anchor = Math.max(0, Math.min(focusIndex.value, props.hits.length - 1))
+  if (event.shiftKey) {
+    const anchor = focusIndex.value
     const from = Math.min(anchor, index)
     const to = Math.max(anchor, index)
     selectedPaths.value = new Set(props.hits.slice(from, to + 1).map((item) => item.path))
@@ -135,13 +140,20 @@ function showContext(event: MouseEvent, hit: Hit, index: number) {
 }
 
 function onDragStart(event: DragEvent, hit: Hit) {
-  if (typeof utools.startDrag !== 'function') return
   event.preventDefault()
-  utools.startDrag([{ filePath: hit.path }])
+  if (props.searchId === null || typeof utools.startDrag !== 'function') return
+  utools.startDrag(
+    selectedPaths.value.has(hit.path) && selectedPaths.value.size > 1
+      ? [...selectedPaths.value]
+      : hit.path,
+  )
 }
 
 function onListKeydown(event: KeyboardEvent) {
-  if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(event.key)) {
+    selectedPaths.value.clear()
+  }
+  if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault()
     selectedPaths.value = new Set(props.hits.map((hit) => hit.path))
     return
@@ -158,6 +170,7 @@ function onListKeydown(event: KeyboardEvent) {
     selectedPaths.value.size > 1
   ) {
     event.preventDefault()
+    event.stopPropagation()
     emit('copySelected', [...selectedPaths.value])
   }
 }
@@ -165,7 +178,8 @@ function onListKeydown(event: KeyboardEvent) {
 
 <template>
   <section class="results-panel" :class="{ 'with-preview': previewOpen }" aria-label="搜索结果">
-    <div v-if="phase === 'idle'" class="empty-state search-idle">
+    <div v-if="folderError" class="empty-state" role="status">{{ folderError }}</div>
+    <div v-else-if="phase === 'idle'" class="empty-state search-idle">
       <div class="empty-icon">⌕</div>
       <h2>搜索此电脑上的文件和文件夹</h2>
       <p>输入文件名或 Arke 筛选语法，结果来自本机索引</p>
@@ -223,7 +237,9 @@ function onListKeydown(event: KeyboardEvent) {
       <div
         ref="list"
         class="result-list"
+        :inert="searchId === null"
         role="listbox"
+        aria-multiselectable="true"
         aria-label="文件列表"
         tabindex="0"
         @keydown="onListKeydown"
@@ -232,6 +248,7 @@ function onListKeydown(event: KeyboardEvent) {
           v-for="row in rows"
           :key="row.hit.path"
           class="result-row"
+          draggable="true"
           :class="{
             selected: row.index === selectedIndex,
             'multi-selected': selectedPaths.has(row.hit.path) && row.index !== selectedIndex,
@@ -247,7 +264,7 @@ function onListKeydown(event: KeyboardEvent) {
           @keydown.space.prevent="emit('select', row.index)"
         >
           <span class="result-icon">
-            <img v-if="iconFor(row.hit)" :src="iconFor(row.hit)" alt="" />
+            <img v-if="iconFor(row.hit)" draggable="false" :src="iconFor(row.hit)" alt="" />
             <span v-else class="file-fallback">{{ row.hit.isDir ? '📁' : '📄' }}</span>
           </span>
           <span class="result-body">

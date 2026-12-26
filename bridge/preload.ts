@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { ArkeClient } from './arke/client'
 import { SettingsStore } from './settings/store'
 import { PreviewReader } from './preview/reader'
@@ -16,6 +16,7 @@ import type {
   WindowDirectoryState,
 } from '../shared/contracts'
 import {
+  type SearchRequest,
   createSearchRequest,
   createStateRequest,
   isAbsoluteFolderPath,
@@ -46,13 +47,13 @@ const previews = new PreviewReader({
   runFFmpeg: (args) => utools.runFFmpeg(args),
 })
 let searchGeneration = 0
-let latestSearchId: number | null = null
+let latestSearch: { id: number; request: SearchRequest } | null = null
+let latestRequestId: number | null = null
 let openedFoldersGeneration = 0
 let activeOpenedFoldersRequestId: number | null = null
 let latestOpenedFolders: { requestId: number; paths: Set<string> } | null = null
 const dialogSwitchHost = createDialogSwitchHost(utools)
-const RESOLUTION_REQUEST_ID = 0x7ff00000
-const existsCache = new Map<string, boolean>()
+let resolutionRequestId = 0x7ff00000
 
 async function configuredPath(): Promise<ServiceResult<string>> {
   const result = await settings.getSettings()
@@ -61,15 +62,12 @@ async function configuredPath(): Promise<ServiceResult<string>> {
   return { status: 'ok', data: result.data.arkePath }
 }
 
-type SearchMode = 'search' | 'loadMore' | 'check'
-
 async function runSearch(
   requestId: number,
   query: string,
   options: SearchRequestOptions = {},
-  mode: SearchMode = 'search',
 ): Promise<ServiceResult<SearchData>> {
-  const generation = ++searchGeneration
+  const batch = options.extendSearchId
   const scope = options.scope ?? 'computer'
   const queryError = validateQuery(query, scope === 'folder' && Boolean(options.path))
   if (queryError) return { status: 'error', code: queryError }
@@ -79,8 +77,21 @@ async function runSearch(
     options = { ...options, path: normalizeFolderPath(folder) }
   }
 
-  if (mode === 'search') {
-    latestSearchId = requestId
+  const request = createSearchRequest(query, options)
+  if (
+    batch !== undefined &&
+    (batch !== latestSearch?.id ||
+      request.query !== latestSearch.request.query ||
+      request.scope !== latestSearch.request.scope ||
+      request.path !== latestSearch.request.path ||
+      request.kind !== latestSearch.request.kind)
+  )
+    return { status: 'error', code: 'invalid_query' }
+
+  const generation = ++searchGeneration
+  latestRequestId = requestId
+  if (batch === undefined) {
+    latestSearch = null
     previews.invalidate()
   }
 
@@ -88,11 +99,7 @@ async function runSearch(
   if (generation !== searchGeneration) return { status: 'cancelled' }
   if (configured.status !== 'ok') return configured
 
-  const result = await client.search(
-    requestId,
-    configured.data,
-    createSearchRequest(query, options),
-  )
+  const result = await client.search(requestId, configured.data, request)
   if (generation !== searchGeneration) return { status: 'cancelled' }
   if (result.status !== 'ok') return result
 
@@ -104,9 +111,8 @@ async function runSearch(
     }
   }
 
-  if (mode === 'search' || mode === 'loadMore') {
-    previews.setHits(mode === 'loadMore' ? (latestSearchId ?? requestId) : requestId, hits)
-  }
+  latestSearch = { id: batch ?? requestId, request }
+  previews.setHits(latestSearch.id, hits)
   return result
 }
 
@@ -139,7 +145,7 @@ function normalizeHwnd(value: number): string {
 async function resolveArkeWindowDirectory(window: MatchWindow): Promise<WindowDirectoryState> {
   const configured = await configuredPath()
   if (configured.status !== 'ok') return { status: 'error', code: 'configuration' }
-  const result = await client.windows(RESOLUTION_REQUEST_ID, configured.data, createStateRequest())
+  const result = await client.windows(++resolutionRequestId, configured.data, createStateRequest())
   if (result.status !== 'ok') {
     return { status: 'error', code: result.status === 'error' ? result.code : 'unavailable' }
   }
@@ -307,13 +313,15 @@ async function resolveExplorerWindowDirectory(window: MatchWindow): Promise<Wind
 }
 
 const services: ArkeServices = {
+  loadPreferences: () => settings.loadPreferences(),
+  savePreferences: (value) => settings.savePreferences(value),
   getSettings: () => settings.getSettings(),
   discoverArke: () => settings.discoverArke(),
   chooseArke: async () => {
     const result = await settings.chooseArke()
     if (result.status === 'ok') {
       searchGeneration += 1
-      latestSearchId = null
+      latestSearch = null
       openedFoldersGeneration += 1
       activeOpenedFoldersRequestId = null
       latestOpenedFolders = null
@@ -332,12 +340,13 @@ const services: ArkeServices = {
     )
     return result.status === 'ok' ? { status: 'ok', data: null } : result
   },
-  search: (requestId, query, options) => runSearch(requestId, query, options ?? {}, 'search'),
+  search: runSearch,
   cancelSearch: (requestId) => {
     client.cancel(requestId)
-    if (latestSearchId === requestId) {
+    if (latestRequestId === requestId || latestSearch?.id === requestId) {
       searchGeneration += 1
-      latestSearchId = null
+      latestRequestId = null
+      latestSearch = null
       previews.invalidate()
     }
   },
@@ -376,21 +385,17 @@ const services: ArkeServices = {
       properties: ['openDirectory'],
       defaultPath: configured.data,
     })
-    if (!selected || selected.length === 0) return { status: 'error', code: 'invalid_query' }
+    if (!selected?.length) return { status: 'cancelled' }
     return { status: 'ok', data: normalizeFolderPath(selected[0]!) }
   },
   pathExists: async (path) => {
-    const cached = existsCache.get(path)
-    if (cached !== undefined) return { status: 'ok', data: cached }
+    if (!isAbsoluteFolderPath(path)) return { status: 'error', code: 'invalid_query' }
     try {
-      statSync(path)
-      if (existsCache.size < 64) existsCache.set(path, true)
-      return { status: 'ok', data: true }
+      return { status: 'ok', data: (await stat(path)).isDirectory() }
     } catch (error) {
-      // EACCES 等权限错误说明路径大概率存在，按存在处理；ENOENT 才是真的不存在
-      const exists = (error as NodeJS.ErrnoException).code !== 'ENOENT'
-      if (existsCache.size < 64) existsCache.set(path, exists)
-      return { status: 'ok', data: exists }
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') return { status: 'ok', data: false }
+      return { status: 'error', code: 'process' }
     }
   },
   preview: (requestId, searchId, index) => previews.preview(requestId, searchId, index),

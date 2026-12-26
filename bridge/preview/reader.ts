@@ -4,6 +4,7 @@ import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import { TextDecoder } from 'node:util'
 import type { Hit, PreviewData, ServiceResult } from '../../shared/contracts'
+import { appendHits } from '../../shared/query'
 import { isLocalWindowsPath, isSafeFileAttributes, readFileAttributes } from './attributes'
 import type { FileAttributes } from './attributes'
 import { isAmbiguousMediaPath, MEDIA_SIGNATURE_BYTES, mediaTypeFor, readMedia } from './media'
@@ -292,7 +293,10 @@ export class PreviewReader {
   }
 
   setHits(searchId: number, hits: Hit[]): void {
-    this.latest = { searchId, hits }
+    this.latest = {
+      searchId,
+      hits: this.latest?.searchId === searchId ? appendHits(this.latest.hits, hits) : hits,
+    }
   }
 
   private previewTempDir(): string {

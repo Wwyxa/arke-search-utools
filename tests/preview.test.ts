@@ -5,6 +5,8 @@ import { usePreview } from '../src/preview/usePreview'
 
 function services(): ArkeServices {
   return {
+    loadPreferences: vi.fn(),
+    savePreferences: vi.fn(),
     getSettings: vi.fn(),
     discoverArke: vi.fn(),
     chooseArke: vi.fn(),
@@ -62,12 +64,16 @@ describe('usePreview', () => {
     const selectedIndex = ref(0)
     const searchId = ref(1)
     const scope = effectScope()
-    const preview = scope.run(() => usePreview(api, enabled, hits, selectedIndex, searchId))!
+    const rows = ref([hits.value[0]!])
+    const preview = scope.run(() => usePreview(api, enabled, rows, selectedIndex, searchId))!
 
     await vi.advanceTimersByTimeAsync(119)
     expect(api.preview).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(api.preview).toHaveBeenCalledWith(1, 1, 0)
+    rows.value = hits.value
+    await vi.advanceTimersByTimeAsync(120)
+    expect(api.cancelPreview).not.toHaveBeenCalled()
 
     selectedIndex.value = 1
     await vi.advanceTimersByTimeAsync(120)

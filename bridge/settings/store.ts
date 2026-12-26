@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { parsePreferences, type Preferences } from '../../shared/preferences'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ServiceResult, SettingsData } from '../../shared/contracts'
@@ -22,6 +24,54 @@ export class SettingsStore {
 
   constructor(host: SettingsHost) {
     this.host = host
+  }
+
+  loadPreferences(): ServiceResult<Preferences | null> {
+    try {
+      const file = path.join(this.host.getPluginLocalDataPath(), 'preferences.json')
+      const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+      if (!isRecord(data) || data.version !== 1) return { status: 'error', code: 'configuration' }
+      const preferences = parsePreferences(data)
+      if (
+        !Array.isArray(data.savedFilters) ||
+        preferences.savedFilters.length !== data.savedFilters.length
+      ) {
+        return { status: 'error', code: 'configuration' }
+      }
+      return { status: 'ok', data: preferences }
+    } catch (error) {
+      if (isMissingFile(error)) return { status: 'ok', data: null }
+      return { status: 'error', code: 'configuration' }
+    }
+  }
+
+  // 只在用户修改偏好时写入，返回成功前完成替换，避免紧接着退出时丢失最后一次修改。
+  savePreferences(value: Preferences): ServiceResult<null> {
+    let temp: string | undefined
+    try {
+      const dir = this.host.getPluginLocalDataPath()
+      mkdirSync(dir, { recursive: true })
+      const data = parsePreferences(value)
+      if (data.savedFilters.length !== value.savedFilters.length)
+        return { status: 'error', code: 'configuration' }
+      temp = path.join(dir, `.preferences-${randomUUID()}.tmp`)
+      writeFileSync(temp, `${JSON.stringify({ version: 1, ...data })}\n`, {
+        encoding: 'utf8',
+        flag: 'wx',
+        flush: true,
+      })
+      renameSync(temp, path.join(dir, 'preferences.json'))
+      return { status: 'ok', data: null }
+    } catch {
+      if (temp) {
+        try {
+          rmSync(temp, { force: true })
+        } catch {
+          /* 保留原配置并报告写入失败 */
+        }
+      }
+      return { status: 'error', code: 'configuration' }
+    }
   }
 
   private settingsPath(): string {

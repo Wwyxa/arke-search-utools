@@ -305,12 +305,16 @@ describe('PreviewReader', () => {
     expect(sharp).not.toHaveBeenCalled()
   })
 
-  it('rejects stale batches and invalid indexes', async () => {
+  it('preserves preview indexes within a batch and rejects stale or invalid requests', async () => {
     const filePath = await fixture('a.txt', 'hello')
     const previews = reader()
     previews.setHits(1, [hit(filePath)])
     expect(await previews.preview(1, 2, 0)).toEqual({ status: 'error', code: 'invalid_query' })
     expect(await previews.preview(1, 1, 1)).toEqual({ status: 'error', code: 'invalid_query' })
+    const next = await fixture('b.txt', 'world')
+    previews.setHits(1, [hit(next)])
+    expect(data(await previews.preview(2, 1, 0)).hit.path).toBe(filePath)
+    expect(data(await previews.preview(3, 1, 1)).hit.path).toBe(next)
     previews.invalidate()
     expect(await previews.preview(1, 1, 0)).toEqual({ status: 'error', code: 'invalid_query' })
   })

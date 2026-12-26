@@ -4,6 +4,7 @@ import type { Theme, themeOptions } from '../app/theme'
 import type { ConnectionState } from './useConnection'
 
 defineProps<{
+  preferenceError: string
   arkePath: string | null
   loading: boolean
   errorCode: ArkeErrorCode | null
@@ -39,6 +40,7 @@ defineEmits<{
       </button>
     </div>
 
+    <p v-if="preferenceError" class="notice error" role="alert">{{ preferenceError }}</p>
     <section class="settings-section arke-settings" aria-labelledby="arke-title">
       <div class="section-heading">
         <h3 id="arke-title">Arke</h3>
@@ -143,8 +145,12 @@ defineEmits<{
 
     <details class="settings-section about">
       <summary>关于与隐私</summary>
-      <p>仅在本机保存 Arke 路径和主题，不保存搜索历史、命中路径或文件内容。</p>
-      <p class="muted small">结果顺序由 Arke 决定；当前接口不支持正文搜索。</p>
+      <p>
+        程序路径、主题、预览开关、侧栏偏好和主动保存的筛选（含关键词与目录）仅保存在本机。不会记录搜索历史、命中或预览内容。
+      </p>
+      <p class="muted small">
+        结果顺序由 Arke 决定。正文搜索仅限 Arke 0.15 及以上版本的文件夹范围。
+      </p>
     </details>
   </section>
 </template>

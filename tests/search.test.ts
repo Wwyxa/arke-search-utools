@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import type { ArkeServices, ServiceResult, SearchData } from '../shared/contracts'
 import { useSearch } from '../src/search/useSearch'
+import { useSearchInput } from '../src/search/useSearchInput'
 import { SEARCH_MAX_LIMIT, SEARCH_PAGE_SIZE } from '../shared/query'
 
 function deferred<T>() {
@@ -14,6 +15,8 @@ function deferred<T>() {
 
 function services(): ArkeServices {
   return {
+    loadPreferences: vi.fn(),
+    savePreferences: vi.fn(),
     getSettings: vi.fn(),
     discoverArke: vi.fn(),
     chooseArke: vi.fn(),
@@ -47,6 +50,112 @@ async function settle() {
 
 afterEach(() => vi.useRealTimers())
 
+function searchInput() {
+  vi.useFakeTimers()
+  const api = services()
+  vi.mocked(api.search).mockResolvedValue({
+    status: 'ok',
+    data: { hits: makeHits(1), more: false, total: 1 },
+  })
+  let callback!: (value: { text: string }) => void
+  const input = useSearchInput(api, {
+    setSubInput(handler) {
+      callback = handler
+      return true
+    },
+    setSubInputValue(text) {
+      callback({ text })
+      return true
+    },
+    subInputFocus: vi.fn(),
+  })
+  return { api, input, type: (text: string) => callback({ text }) }
+}
+
+describe('search scope and host input', () => {
+  it('uses the latest input during window resolution and keeps a chosen subfolder', async () => {
+    const { api, input, type } = searchInput()
+    const pending = deferred<Awaited<ReturnType<ArkeServices['resolveWindowDirectory']>>>()
+    vi.mocked(api.resolveWindowDirectory).mockReturnValue(pending.promise)
+    input.begin({
+      id: 1,
+      title: 'Work',
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      appPath: '',
+      pid: 1,
+      app: 'explorer.exe',
+    })
+    input.resume()
+    type('report')
+    expect(api.search).not.toHaveBeenCalled()
+    pending.resolve({ status: 'ok', data: { status: 'ok', path: 'D:\\Work', displayName: 'Work' } })
+    await settle()
+    expect(api.search).toHaveBeenCalledExactlyOnceWith(
+      1,
+      'report',
+      expect.objectContaining({ path: 'D:\\Work' }),
+    )
+    input.replace('D:\\Work\\Child')
+    type('nested')
+    await vi.advanceTimersByTimeAsync(150)
+    expect(api.search).toHaveBeenLastCalledWith(
+      3,
+      'nested',
+      expect.objectContaining({ path: 'D:\\Work\\Child' }),
+    )
+    input.back()
+    expect(input.search.path.value).toBe('D:\\Work')
+  })
+
+  it('never falls back to a computer search when a folder is missing or the picker is cancelled', async () => {
+    const { api, input, type } = searchInput()
+    input.begin('')
+    input.resume()
+    type('report')
+    const error = input.folderError.value
+    expect(error).toBeTruthy()
+    vi.mocked(api.chooseFolder).mockResolvedValue({ status: 'cancelled' })
+    await input.choose()
+    await vi.runAllTimersAsync()
+    expect(input.folderError.value).toBe(error)
+    expect(api.search).not.toHaveBeenCalled()
+  })
+
+  it('ignores obsolete directory checks and rechecks a missing folder on retry', async () => {
+    const { api, input, type } = searchInput()
+    const old = deferred<ServiceResult<boolean>>()
+    vi.mocked(api.pathExists)
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ status: 'ok', data: false })
+      .mockResolvedValue({ status: 'ok', data: true })
+    input.begin(null)
+    input.resume()
+    type('D:\\Work first')
+    await vi.advanceTimersByTimeAsync(500)
+    type('D:\\Work second')
+    await vi.advanceTimersByTimeAsync(500)
+    old.resolve({ status: 'ok', data: true })
+    await settle()
+    expect(api.search).not.toHaveBeenCalled()
+    expect(input.folderError.value).toBeTruthy()
+    input.retry()
+    await settle()
+    expect(api.search).toHaveBeenCalledExactlyOnceWith(
+      1,
+      'second',
+      expect.objectContaining({ path: 'D:\\Work' }),
+    )
+    type('D:\\Other')
+    type('')
+    await vi.runAllTimersAsync()
+    expect(input.search.scope.value).toBe('computer')
+    expect(api.search).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('useSearch', () => {
   it('debounces input and only submits the latest query', async () => {
     vi.useFakeTimers()
@@ -61,6 +170,7 @@ describe('useSearch', () => {
     search.setQuery('报告')
     await vi.advanceTimersByTimeAsync(149)
     expect(api.search).not.toHaveBeenCalled()
+    expect(search.displayPhase.value).toBe('idle')
     await vi.advanceTimersByTimeAsync(1)
     expect(api.search).toHaveBeenCalledTimes(1)
     expect(api.search).toHaveBeenCalledWith(1, '报告', {
@@ -68,6 +178,7 @@ describe('useSearch', () => {
       limit: SEARCH_PAGE_SIZE,
     })
     expect(search.phase.value).toBe('empty')
+    expect(search.resultSummary.value).toBe('已显示 0 / 0 条')
   })
 
   it('ignores an earlier response after the query changes', async () => {
@@ -77,6 +188,7 @@ describe('useSearch', () => {
     vi.mocked(api.search).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
     const search = useSearch(api, ref(true))
     search.setQuery('old', true)
+    expect(search.displayPhase.value).toBe('idle')
     search.setQuery('new', true)
     second.resolve({
       status: 'ok',
@@ -180,11 +292,11 @@ describe('useSearch', () => {
     expect(search.phase.value).toBe('idle')
   })
 
-  it('restores the folder listing when the query is cleared inside a folder scope', async () => {
+  it('restores and paginates the folder listing when the query is cleared', async () => {
     const api = services()
     vi.mocked(api.search).mockResolvedValue({
       status: 'ok',
-      data: { hits: makeHits(2), more: false, total: 2 },
+      data: { hits: makeHits(2), more: true, total: null },
     })
     const search = useSearch(api, ref(true))
     search.setScope('folder', 'D:\\Work', null)
@@ -201,6 +313,19 @@ describe('useSearch', () => {
     await settle()
     expect(search.phase.value).toBe('ready')
     expect(search.hits.value).toHaveLength(2)
+    expect(search.resultSummary.value).toBe('已显示 2 条 · 总数未知')
+    vi.mocked(api.search).mockResolvedValueOnce({
+      status: 'ok',
+      data: { hits: makeHits(100), more: false, total: 100 },
+    })
+    await search.loadMore()
+    expect(api.search).toHaveBeenLastCalledWith(3, '*', {
+      scope: 'folder',
+      path: 'D:\\Work',
+      limit: 100,
+      extendSearchId: 2,
+    })
+    expect(search.hasMore.value).toBe(false)
   })
 
   it('loads more by increasing the limit and preserves the selected path', async () => {
@@ -229,28 +354,36 @@ describe('useSearch', () => {
     search.select(7)
     await search.loadMore()
 
-    expect(api.search).toHaveBeenNthCalledWith(2, 2, 'txt', { scope: 'computer', limit: 100 })
+    expect(api.search).toHaveBeenNthCalledWith(2, 2, 'txt', {
+      scope: 'computer',
+      limit: 100,
+      extendSearchId: 1,
+    })
     expect(search.hits.value).toHaveLength(100)
     expect(search.hits.value[0]?.path).toBe('D:\\file-0.txt')
     expect(search.selected.value?.path).toBe('D:\\file-7.txt')
     expect(search.selectedIndex.value).toBe(7)
-    expect(search.previewSelectedIndex.value).toBe(8)
     expect(search.hasMore.value).toBe(true)
 
     await search.loadMore()
 
-    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', { scope: 'computer', limit: 200 })
+    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', {
+      scope: 'computer',
+      limit: 200,
+      extendSearchId: 1,
+    })
     expect(search.hits.value).toHaveLength(121)
+    expect(search.resultSummary.value).toBe('已显示 121 条 · 总数未知')
     expect(search.hasMore.value).toBe(false)
   })
 
-  it('does not start concurrent load-more requests', async () => {
+  it('keeps the displayed count and total while blocking concurrent load-more requests', async () => {
     const api = services()
     const pending = deferred<ServiceResult<SearchData>>()
     vi.mocked(api.search)
       .mockResolvedValueOnce({
         status: 'ok',
-        data: { hits: makeHits(SEARCH_PAGE_SIZE), more: true, total: 120 },
+        data: { hits: makeHits(SEARCH_PAGE_SIZE), more: true, total: 1234 },
       })
       .mockReturnValueOnce(pending.promise)
     const search = useSearch(api, ref(true))
@@ -262,10 +395,14 @@ describe('useSearch', () => {
 
     expect(api.search).toHaveBeenCalledTimes(2)
     expect(search.loadingMore.value).toBe(true)
+    expect(search.resultSummary.value).toBe('已显示 50 / 1,234 条')
+    search.select(12)
+    expect(search.selected.value?.path).toBe('D:\\file-12.txt')
 
     pending.resolve({ status: 'ok', data: { hits: makeHits(100), more: true, total: 120 } })
     await loading
     expect(search.loadingMore.value).toBe(false)
+    expect(search.resultSummary.value).toBe('已显示 100 / 120 条')
   })
 
   it('keeps existing hits when loading more fails and allows retry', async () => {
@@ -293,7 +430,11 @@ describe('useSearch', () => {
 
     await search.loadMore()
 
-    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', { scope: 'computer', limit: 100 })
+    expect(api.search).toHaveBeenNthCalledWith(3, 3, 'txt', {
+      scope: 'computer',
+      limit: 100,
+      extendSearchId: 1,
+    })
     expect(search.hits.value).toHaveLength(75)
     expect(search.loadMoreError.value).toBeNull()
     expect(search.hasMore.value).toBe(false)
@@ -318,6 +459,7 @@ describe('useSearch', () => {
     expect(api.search).toHaveBeenLastCalledWith(6, 'txt', {
       scope: 'computer',
       limit: SEARCH_MAX_LIMIT,
+      extendSearchId: 1,
     })
     expect(search.hits.value).toHaveLength(SEARCH_MAX_LIMIT)
     expect(search.hasMore.value).toBe(false)
@@ -358,9 +500,10 @@ describe('useSearch', () => {
     await settle()
     search.setQuery('txt', true)
     await settle()
-    search.retry()
-
     expect(api.search).toHaveBeenCalledTimes(1)
+    search.retry()
+    await settle()
+    expect(api.search).toHaveBeenCalledTimes(2)
     expect(search.hits.value).toHaveLength(1)
     expect(search.phase.value).toBe('ready')
   })
@@ -377,6 +520,9 @@ describe('useSearch', () => {
     await settle()
     search.setScope('folder', 'D:\\Work', null)
     search.setQuery('txt', true)
+    expect(search.displayedHits.value).toHaveLength(1)
+    expect(search.resultSummary.value).toBe('已显示 1 / 1 条')
+    expect(search.selected.value).toBeNull()
     await settle()
 
     expect(api.search).toHaveBeenCalledTimes(2)

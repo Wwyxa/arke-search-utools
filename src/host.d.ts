@@ -47,7 +47,7 @@ declare global {
     shellOpenPath(fullPath: string): Promise<string>
     copyText(text: string): boolean
     copyFile(filePath: string): boolean
-    startDrag(data: Array<{ filePath: string }>): void
+    startDrag(filePath: string | string[]): void
   }
 }
 
