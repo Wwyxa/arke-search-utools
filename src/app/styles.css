@@ -593,6 +593,11 @@ p {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
 }
+.match-text {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+}
 .load-more-status {
   padding: 14px 10px;
   color: var(--muted);

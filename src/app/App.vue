@@ -465,6 +465,7 @@ onBeforeUnmount(() => {
         ref="resultList"
         :aria-busy="search.busy.value || (!input.confirmed.value && !folderError)"
         :hits="search.displayedHits.value"
+        :displayed-query="search.displayedQuery.value"
         :search-id="search.searchId.value"
         :folder-error="folderError"
         :selected-index="search.selectedIndex.value"

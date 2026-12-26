@@ -67,22 +67,47 @@ export function isCategory({ key, value }: FilterToken): boolean {
   return types.length > 0 && types.every(canonicalType)
 }
 
-export function parseFilters(query: string): FilterToken[] {
-  const filters: FilterToken[] = []
-  for (const token of tokenizeQuery(query)) {
-    const match = /^(file|folder|type|ext|size|dm|datemodified):(.*)$/i.exec(token.text)
-    if (match?.[1] && match[2] !== undefined) {
-      const rawKey = match[1].toLowerCase()
-      const key: FilterKey = rawKey === 'datemodified' ? 'dm' : (rawKey as FilterKey)
-      filters.push({ ...token, key, value: match[2] })
-    } else if (
-      /^\*\.([a-z0-9][a-z0-9+#-]*)$/i.test(token.text) &&
-      !/[.?*]/.test(token.text.slice(2))
-    ) {
-      filters.push({ ...token, key: 'ext', value: token.text.slice(2) })
-    }
+function parseFilter(token: QueryToken): FilterToken | undefined {
+  const match = /^(file|folder|type|ext|size|dm|datemodified):(.*)$/i.exec(token.text)
+  if (match?.[1] && match[2] !== undefined) {
+    const rawKey = match[1].toLowerCase()
+    const key: FilterKey = rawKey === 'datemodified' ? 'dm' : (rawKey as FilterKey)
+    return { ...token, key, value: match[2] }
   }
-  return filters
+  if (/^\*\.[a-z0-9][a-z0-9+#-]*$/i.test(token.text)) {
+    return { ...token, key: 'ext', value: token.text.slice(2) }
+  }
+}
+
+export function parseFilters(query: string): FilterToken[] {
+  return tokenizeQuery(query)
+    .map(parseFilter)
+    .filter((token) => token !== undefined)
+}
+
+export function highlightTerms(query: string) {
+  const names: string[] = []
+  const folders: string[] = []
+  const globs: string[] = []
+  for (const token of tokenizeQuery(query)) {
+    const { text } = token
+    if (parseFilter(token) || /^content:/i.test(text)) continue
+    if (/[?*]/.test(text) && !/[:"\\/]/.test(text)) {
+      if (text !== '*.*' && /[^?*]/.test(text)) globs.push(text)
+      continue
+    }
+    const word = text.replace(/^'/, '').replaceAll('"', '').replaceAll('/', '\\')
+    const split = word.lastIndexOf('\\')
+    // Arke 以最后一个路径分隔符为界，之前的普通词也属于目录条件。
+    if (split >= 0) {
+      folders.push(...names)
+      names.length = 0
+      if (split > 0) folders.push(word.slice(0, split))
+    }
+    const name = word.slice(split + 1)
+    if (name) names.push(name)
+  }
+  return { names, folders, globs }
 }
 
 function replaceRange(query: string, start: number, end: number, value: string): string {

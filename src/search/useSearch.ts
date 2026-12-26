@@ -20,6 +20,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
   const pending = ref<'waiting' | 'loading' | null>(null)
   const phase = computed<SearchPhase>(() => pending.value ?? displayPhase.value)
   const displayedHits = ref<Hit[]>([])
+  const displayedQuery = ref('')
   const selectedIndex = ref(0)
   const searchId = ref<number | null>(null)
   // 等待新结果时保留画面，只有有效批次的命中可以操作或预览。
@@ -79,6 +80,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
 
   const resetResults = (code: ArkeErrorCode | null = null) => {
     displayedHits.value = []
+    displayedQuery.value = ''
     selectedIndex.value = 0
     elapsed.value = null
     error.value = code
@@ -151,6 +153,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
         data.hits.findIndex((hit) => hit.path === previousPath),
       )
       displayedHits.value = data.hits
+      displayedQuery.value = text
       searchId.value = id
       elapsed.value = Math.round(performance.now() - started)
     }
@@ -208,6 +211,7 @@ export function useSearch(services: ArkeServices, enabled: Ref<boolean>) {
     phase,
     displayPhase,
     displayedHits,
+    displayedQuery,
     hits,
     selected,
     selectedIndex,

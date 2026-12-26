@@ -4,10 +4,12 @@ import type { Hit } from '../../shared/contracts'
 import type { ResultPhase } from '../search/useSearch'
 import ResultContextMenu, { type ContextAction } from './ResultContextMenu.vue'
 import { fileName, formatSize, parentPath } from './paths'
+import { createHighlighter } from './highlight'
 import { revealRow } from './scroll'
 
 const props = defineProps<{
   hits: Hit[]
+  displayedQuery: string
   searchId: number | null
   folderError: string
   selectedIndex: number
@@ -31,7 +33,15 @@ const emit = defineEmits<{
 const context = ref<{ hit: Hit; x: number; y: number } | null>(null)
 const icons = reactive(new Map<string, string>())
 const pendingIcons = new Set<string>()
-const rows = computed(() => props.hits.map((hit, index) => ({ hit, index })))
+const highlight = computed(() => createHighlighter(props.displayedQuery))
+const rows = computed(() =>
+  props.hits.map((hit, index) => ({
+    hit,
+    index,
+    nameParts: highlight.value.name(fileName(hit.path)),
+    pathParts: highlight.value.folder(parentPath(hit.path)),
+  })),
+)
 const sentinel = ref<HTMLElement | null>(null)
 const list = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
@@ -269,12 +279,22 @@ function onListKeydown(event: KeyboardEvent) {
           </span>
           <span class="result-body">
             <span class="result-heading">
-              <span class="name-text">{{ fileName(row.hit.path) }}</span>
+              <span class="name-text">
+                <template v-for="(part, index) in row.nameParts" :key="index">
+                  <mark v-if="part.match" class="match-text">{{ part.text }}</mark>
+                  <template v-else>{{ part.text }}</template>
+                </template>
+              </span>
               <span v-if="!row.hit.isDir" class="result-size">{{
                 formatSize(row.hit.size) || '—'
               }}</span>
             </span>
-            <span class="result-path">{{ parentPath(row.hit.path) }}</span>
+            <span class="result-path">
+              <template v-for="(part, index) in row.pathParts" :key="index">
+                <mark v-if="part.match" class="match-text">{{ part.text }}</mark>
+                <template v-else>{{ part.text }}</template>
+              </template>
+            </span>
           </span>
         </div>
         <div v-if="loadingMore" class="load-more-status" role="status">正在加载更多…</div>
