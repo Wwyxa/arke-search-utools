@@ -90,9 +90,15 @@ defineEmits<{
         }}
       </div>
 
-      <div v-if="arkePath" class="connection-row">
-        <span class="muted">通过本机公开接口连接</span>
-        <button class="text-button" type="button" :disabled="checking" @click="$emit('check')">
+      <div class="connection-row">
+        <span class="muted">适用于 Arke 0.15.0 及以上版本</span>
+        <button
+          v-if="arkePath"
+          class="text-button"
+          type="button"
+          :disabled="checking"
+          @click="$emit('check')"
+        >
           {{ checking ? '检查中…' : '检查连接' }}
         </button>
       </div>
@@ -148,9 +154,7 @@ defineEmits<{
       <p>
         程序路径、主题、预览开关、侧栏偏好和主动保存的筛选（含关键词与目录）仅保存在本机。不会记录搜索历史、命中或预览内容。
       </p>
-      <p class="muted small">
-        结果顺序由 Arke 决定。正文搜索仅限 Arke 0.15 及以上版本的文件夹范围。
-      </p>
+      <p class="muted small">结果顺序由 Arke 决定。正文搜索仅在文件夹内可用。</p>
     </details>
   </section>
 </template>

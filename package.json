@@ -1,6 +1,6 @@
 {
   "name": "arke-search-utools",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "在 uTools 中搜索 Arke 已索引的文件和文件夹",
   "license": "MIT",
   "private": true,

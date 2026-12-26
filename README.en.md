@@ -16,7 +16,7 @@ Use Arke in uTools to find, open, reveal, copy and preview files and folders. Yo
 
 **Recommended**: install **Arke-search** from the [uTools plugin marketplace](https://www.u-tools.cn).
 
-Use Windows 10 or 11 with Arke running and its first index complete. Basic search requires Arke 0.12.0 or later. **Folder search, in-folder content search and the file/folder selector require Arke 0.15.0 or later.** The plugin does not start Arke or change its settings.
+Use Windows 10 or 11 with **Arke 0.15.0 or later**. Start Arke and let it finish indexing before using the plugin. The plugin does not start Arke or change its settings.
 
 ## Usage
 
