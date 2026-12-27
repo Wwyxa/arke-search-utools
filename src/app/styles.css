@@ -693,10 +693,6 @@ p {
 .syntax-item.warn code {
   color: var(--error);
 }
-.privacy-note {
-  margin-top: 6px;
-  font-size: 11px;
-}
 .empty-icon {
   font-size: 38px;
   color: var(--primary);
@@ -1494,6 +1490,21 @@ button.compact {
   .preview-panel {
     grid-column: 2;
     grid-row: 1 / 3;
+  }
+  .results-panel.with-preview .empty-state,
+  .results-panel.with-preview .loading-state {
+    padding: 14px 20px 12px;
+    gap: 10px;
+  }
+  .results-panel.with-preview .search-idle {
+    justify-content: flex-start;
+  }
+  .results-panel.with-preview .search-idle .empty-icon {
+    display: none;
+  }
+  .results-panel.with-preview .search-idle .syntax-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
   }
   .preview-back {
     display: none;

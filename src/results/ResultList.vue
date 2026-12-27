@@ -220,7 +220,6 @@ function onListKeydown(event: KeyboardEvent) {
         </div>
         <p>支持 <code>*</code> 和 <code>?</code> 通配符；多个条件用空格组合。</p>
       </details>
-      <p class="muted privacy-note">不会上传文件内容，也不会保存搜索历史</p>
     </div>
     <div v-else-if="phase === 'error'" class="empty-state error-state" role="alert">
       <h2>搜索未完成</h2>
