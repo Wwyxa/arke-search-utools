@@ -138,6 +138,16 @@ p {
   padding: 3px 8px;
   font-size: 12px;
   white-space: nowrap;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+.chip:hover {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  border-color: var(--primary);
+}
+.chip:active {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
 }
 .advanced-filters {
   position: relative;
@@ -163,6 +173,7 @@ p {
   height: 16px;
 }
 .filter-count {
+  flex: 0 0 auto;
   min-width: 17px;
   padding: 1px 5px;
   border-radius: 9px;
@@ -170,6 +181,9 @@ p {
   color: var(--primary);
   font-size: 10px;
   text-align: center;
+}
+.filter-count:empty {
+  visibility: hidden;
 }
 .advanced-filters summary::-webkit-details-marker {
   display: none;
@@ -181,10 +195,10 @@ p {
   left: calc(100% + 8px);
   top: auto;
   bottom: 0;
-  width: 248px;
-  padding: 15px;
+  width: 256px;
+  padding: 12px;
   display: grid;
-  gap: 12px;
+  gap: 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
@@ -198,8 +212,30 @@ p {
 .popover-section {
   display: grid;
   gap: 8px;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--border);
+}
+.popover-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.clear-all {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.clear-all:hover {
+  background: var(--surface-hover);
+  color: var(--primary);
 }
 .popover-title {
   color: var(--muted);
@@ -225,13 +261,44 @@ p {
   font-size: 12px;
   font-weight: 550;
 }
+.filter-field {
+  display: grid;
+  gap: 5px;
+}
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.field-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+.clear-value {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.clear-value:hover {
+  background: var(--surface-hover);
+  color: var(--primary);
+}
 .filter-popover input {
   width: 100%;
-  min-height: 34px;
+  min-height: 30px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--bg);
-  padding: 6px 9px;
+  padding: 5px 8px;
   color: var(--text);
   font-size: 12px;
   font-weight: 400;
@@ -250,7 +317,7 @@ p {
 }
 .select-trigger {
   width: 100%;
-  min-height: 34px;
+  min-height: 30px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -258,7 +325,7 @@ p {
   border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--bg);
-  padding: 6px 9px;
+  padding: 5px 8px;
   color: var(--text);
   font-size: 12px;
   font-weight: 400;
@@ -473,10 +540,12 @@ p {
 }
 .save-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px;
 }
 .save-button {
-  min-height: 34px;
+  min-height: 30px;
+  padding: 0 12px;
   border: 0;
   border-radius: 7px;
   background: var(--primary);
@@ -560,11 +629,9 @@ p {
 }
 .result-row.selected {
   background: var(--selected);
-  box-shadow: inset 2px 0 0 var(--primary);
 }
 .result-row.multi-selected {
   background: color-mix(in srgb, var(--primary) 8%, transparent);
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--primary) 55%, transparent);
 }
 .window-scope,
 .result-summary {

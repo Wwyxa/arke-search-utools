@@ -150,6 +150,24 @@ function currentQuery(): SavedQuery | null {
   }
 }
 
+const activeSavedId = computed(() => {
+  const current = {
+    text: search.query.value,
+    scope: search.scope.value,
+    path: search.path.value,
+    kind: search.kind.value,
+  }
+  return (
+    savedFilters.filters.value.find(
+      (filter) =>
+        filter.text === current.text &&
+        filter.scope === current.scope &&
+        filter.path === current.path &&
+        filter.kind === current.kind,
+    )?.id ?? null
+  )
+})
+
 function applySavedFilter(filter: SavedFilter) {
   feedback.value = ''
   input.applySaved(filter)
@@ -436,6 +454,7 @@ onBeforeUnmount(() => {
         :folder-name="folderName"
         :confirmed="input.confirmed.value"
         :saved-filters="savedFilters.filters.value"
+        :active-saved-id="activeSavedId"
         @category="applyCategory"
         @edit="applyFilter"
         @save="saveCurrentFilter"

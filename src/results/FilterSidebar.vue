@@ -22,6 +22,7 @@ const props = defineProps<{
   confirmed: boolean
   folderName: string
   savedFilters: SavedFilter[]
+  activeSavedId: string | null
 }>()
 const emit = defineEmits<{
   category: [value: string | null]
@@ -72,7 +73,9 @@ function onSavedMenuAction(action: SavedFilterAction) {
   else if (action === 'remove') emit('remove', filter)
 }
 
-const savedItems = computed(() => props.savedFilters.map((filter) => ({ filter })))
+const savedItems = computed(() =>
+  props.savedFilters.map((filter) => ({ filter, active: filter.id === props.activeSavedId })),
+)
 
 const categories: Array<{ label: string; value: string | null; icon: string }> = [
   { label: '全部', value: null, icon: 'grid' },
@@ -147,6 +150,8 @@ const selected = computed(() => {
         :key="item.filter.id"
         type="button"
         class="category saved-category"
+        :class="{ active: item.active }"
+        :aria-pressed="item.active"
         :title="item.filter.name"
         @click="emit('apply', item.filter)"
         @contextmenu.prevent="openSavedMenu($event, item.filter)"
